@@ -100,6 +100,16 @@ private fun Screen() {
     var enabled by remember { mutableStateOf(ProbeService.isEnabled(ctx)) }
     // la configurazione può cambiare dal server: riletta a ogni ciclo
     LaunchedEffect(status.lastCycle) { cfg = storage.loadConfig() }
+    val server = @Composable {
+        ServerCard(cfg) { url, token, name, interval ->
+            val cur = storage.loadConfig()
+            val sharedChanged = name != cur.probeName || interval != cur.interval
+            val updated = cur.copy(serverUrl = url, token = token, probeName = name, interval = interval,
+                configRev = if (sharedChanged) cur.configRev + 1 else cur.configRev)
+            storage.saveConfig(updated)
+            cfg = updated
+        }
+    }
 
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -111,6 +121,8 @@ private fun Screen() {
             if (on) ProbeService.start(ctx) else ProbeService.stop(ctx)
             enabled = on
         }
+        // finché mancano indirizzo e token il riquadro del server sta in cima: senza quello la sonda non parte
+        if (!cfg.ready) server()
         BatteryHint()
         DevicesCard(cfg, status) { devices ->
             val updated = storage.loadConfig().let { it.copy(devices = devices, configRev = it.configRev + 1) }
@@ -137,14 +149,7 @@ private fun Screen() {
                 cfg = updated
             }
         }
-        ServerCard(cfg) { url, token, name, interval ->
-            val cur = storage.loadConfig()
-            val sharedChanged = name != cur.probeName || interval != cur.interval
-            val updated = cur.copy(serverUrl = url, token = token, probeName = name, interval = interval,
-                configRev = if (sharedChanged) cur.configRev + 1 else cur.configRev)
-            storage.saveConfig(updated)
-            cfg = updated
-        }
+        if (cfg.ready) server()
         Text("Versione ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.outline)
     }
@@ -161,7 +166,7 @@ private fun StatusCard(s: ProbeStatus, enabled: Boolean, ready: Boolean, onToggl
                 }
                 Switch(checked = enabled, enabled = ready || enabled, onCheckedChange = onToggle)
             }
-            if (!ready) Text("Inserisci l'indirizzo del server e il token della sonda per accenderla.",
+            if (!ready) Text("Per accenderla scrivi il token della sonda (Dashboard → Impostazioni → Sonde) nel riquadro Server qui sotto e premi Salva.",
                 style = MaterialTheme.typography.bodySmall)
             if (s.lastCycle > 0) {
                 val t = DateFormat.getTimeInstance(DateFormat.MEDIUM).format(Date(s.lastCycle))
