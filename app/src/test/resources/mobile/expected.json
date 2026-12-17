@@ -1,0 +1,542 @@
+{
+ "zte": [
+  {
+   "in": {
+    "network_type": "ENDC",
+    "network_provider": "Operatore",
+    "signalbar": "4",
+    "ppp_status": "ppp_connected",
+    "wan_ipaddr": "10.1.2.3",
+    "simcard_roam": "Home",
+    "wa_inner_version": "BD_MC7010V1.0.0B05",
+    "lte_rsrp": "-95",
+    "lte_rsrq": "-11",
+    "lte_snr": "9.5",
+    "lte_rssi": "-67",
+    "lte_ca_pcell_band": "3",
+    "Z5g_rsrp": "-88",
+    "Z5g_rsrq": "-10.5",
+    "Z5g_SINR": "18",
+    "nr5g_action_band": "n78",
+    "nr5g_cell_id": "ab12",
+    "realtime_tx_thrpt": "125000",
+    "realtime_rx_thrpt": "2500000",
+    "realtime_tx_bytes": "1000",
+    "realtime_rx_bytes": "50000",
+    "realtime_time": "3600",
+    "monthly_tx_bytes": "2147483648",
+    "monthly_rx_bytes": "16106127360",
+    "monthly_time": "86400",
+    "data_volume_limit_switch": "1",
+    "data_volume_limit_unit": "data",
+    "data_volume_limit_size": "20_1024",
+    "data_volume_alert_percent": "80"
+   },
+   "out": {
+    "ok": true,
+    "firmware": "BD_MC7010V1.0.0B05",
+    "operator": "Operatore",
+    "network": "ENDC",
+    "connected": true,
+    "ip": "10.1.2.3",
+    "roaming": false,
+    "bars": 4.0,
+    "cell": "ab12",
+    "ca": "",
+    "lte": {
+     "rsrp": -95.0,
+     "rsrq": -11.0,
+     "sinr": 9.5,
+     "rssi": -67.0,
+     "band": "3"
+    },
+    "nr": {
+     "rsrp": -88.0,
+     "rsrq": -10.5,
+     "sinr": 18.0,
+     "band": "n78",
+     "cell": "ab12"
+    },
+    "rate_down": 20000000,
+    "rate_up": 1000000,
+    "connection_uptime": 3600,
+    "month_down": 16106127360,
+    "month_up": 2147483648,
+    "month_time": 86400,
+    "limit": {
+     "kind": "data",
+     "bytes": 21474836480,
+     "alert_pct": 80.0
+    }
+   }
+  },
+  {
+   "in": {},
+   "out": {
+    "ok": true,
+    "firmware": "",
+    "operator": "",
+    "network": "",
+    "connected": null,
+    "ip": "",
+    "roaming": false,
+    "bars": null,
+    "cell": "",
+    "ca": "",
+    "lte": {},
+    "nr": {},
+    "rate_down": null,
+    "rate_up": null,
+    "connection_uptime": null,
+    "month_down": null,
+    "month_up": null,
+    "month_time": null,
+    "limit": null
+   }
+  },
+  {
+   "in": {
+    "network_type": "LTE",
+    "rssi": "-70",
+    "wan_active_band": "LTE BAND 20",
+    "cell_id": "0x1A2B\u0007",
+    "ppp_status": "ppp_disconnected",
+    "simcard_roam": "International",
+    "signalbar": "7",
+    "lte_rsrp": "-200",
+    "lte_snr": "12.25",
+    "Z5g_snr": "3.35",
+    "realtime_rx_thrpt": "-5",
+    "realtime_tx_thrpt": "12.9",
+    "monthly_rx_bytes": "1e3",
+    "cr_version": "  CR v2  ",
+    "data_volume_limit_switch": "1",
+    "data_volume_limit_unit": "time",
+    "data_volume_limit_size": "36.5",
+    "data_volume_alert_percent": "abc"
+   },
+   "out": {
+    "ok": true,
+    "firmware": "CR v2",
+    "operator": "",
+    "network": "LTE",
+    "connected": false,
+    "ip": "",
+    "roaming": true,
+    "bars": null,
+    "cell": "0x1A2B",
+    "ca": "",
+    "lte": {
+     "sinr": 12.2,
+     "rssi": -70.0,
+     "band": "LTE BAND 20",
+     "cell": "0x1A2B"
+    },
+    "nr": {
+     "sinr": 3.4
+    },
+    "rate_down": null,
+    "rate_up": 96,
+    "connection_uptime": null,
+    "month_down": 1000,
+    "month_up": null,
+    "month_time": null,
+    "limit": {
+     "kind": "time",
+     "hours": 36.5,
+     "alert_pct": null
+    }
+   }
+  },
+  {
+   "in": {
+    "data_volume_limit_switch": "1",
+    "data_volume_limit_size": "500_",
+    "ppp_status": "ppp_connecting"
+   },
+   "out": {
+    "ok": true,
+    "firmware": "",
+    "operator": "",
+    "network": "",
+    "connected": false,
+    "ip": "",
+    "roaming": false,
+    "bars": null,
+    "cell": "",
+    "ca": "",
+    "lte": {},
+    "nr": {},
+    "rate_down": null,
+    "rate_up": null,
+    "connection_uptime": null,
+    "month_down": null,
+    "month_up": null,
+    "month_time": null,
+    "limit": {
+     "kind": "data",
+     "bytes": 524288000,
+     "alert_pct": null
+    }
+   }
+  },
+  {
+   "in": {
+    "data_volume_limit_switch": "1",
+    "data_volume_limit_size": "x_1",
+    "lte_rsrq": "-3 dB",
+    "lte_rsrp": " -101.45 "
+   },
+   "out": {
+    "ok": true,
+    "firmware": "",
+    "operator": "",
+    "network": "",
+    "connected": null,
+    "ip": "",
+    "roaming": false,
+    "bars": null,
+    "cell": "",
+    "ca": "",
+    "lte": {
+     "rsrp": -101.5,
+     "rsrq": -3.0
+    },
+    "nr": {},
+    "rate_down": null,
+    "rate_up": null,
+    "connection_uptime": null,
+    "month_down": null,
+    "month_up": null,
+    "month_time": null,
+    "limit": null
+   }
+  }
+ ],
+ "tplink": [
+  {
+   "in": [
+    {
+     "simStatus": "3",
+     "networkType": "8",
+     "roamingStatus": "0"
+    },
+    [
+     {
+      "networkType": "3",
+      "cellConnectionStatus": "1",
+      "band": "1",
+      "cid": "39150100",
+      "PCI": "188",
+      "RSRP": "-92",
+      "RSRQ": "-7",
+      "SNR": "135",
+      "RSSI": "-87"
+     },
+     {
+      "networkType": "8",
+      "cellConnectionStatus": "1",
+      "band": "78",
+      "cid": "268435455",
+      "PCI": "692",
+      "SSRSRP": "-91",
+      "SSRSRQ": "-11",
+      "SSSINR": "140"
+     },
+     {
+      "networkType": "3",
+      "cellConnectionStatus": "2",
+      "band": "3",
+      "RSSI": "-100"
+     }
+    ],
+    {
+     "curRxSpeed": "250000",
+     "curTxSpeed": "12500",
+     "totalStatistics": "57982058496",
+     "enableDataLimit": "1",
+     "dataLimit": "102400",
+     "warningPercent": "90"
+    },
+    {
+     "ispName": "Operatore"
+    },
+    {
+     "softwareVersion": "1.3.0"
+    },
+    "10.15.139.150"
+   ],
+   "out": {
+    "ok": true,
+    "firmware": "1.3.0",
+    "operator": "Operatore",
+    "network": "5G NSA",
+    "connected": null,
+    "ip": "10.15.139.150",
+    "roaming": false,
+    "bars": null,
+    "cell": "39150100",
+    "ca": "",
+    "lte": {
+     "rsrp": -92.0,
+     "rsrq": -7.0,
+     "sinr": 13.5,
+     "rssi": -87.0,
+     "band": "1",
+     "pci": "188",
+     "cell": "39150100"
+    },
+    "nr": {
+     "rsrp": -91.0,
+     "rsrq": -11.0,
+     "sinr": 14.0,
+     "band": "n78",
+     "pci": "692"
+    },
+    "rate_down": 2000000,
+    "rate_up": 100000,
+    "connection_uptime": null,
+    "month_down": 57982058496,
+    "month_up": null,
+    "month_time": null,
+    "limit": {
+     "kind": "data",
+     "bytes": 107374182400,
+     "alert_pct": 90.0
+    }
+   }
+  },
+  {
+   "in": [
+    {
+     "simStatus": "1"
+    },
+    [],
+    {},
+    {},
+    {},
+    ""
+   ],
+   "out": {
+    "ok": true,
+    "firmware": "",
+    "operator": "",
+    "network": "",
+    "connected": null,
+    "ip": "",
+    "roaming": false,
+    "bars": null,
+    "cell": "",
+    "ca": "",
+    "lte": {},
+    "nr": {},
+    "rate_down": null,
+    "rate_up": null,
+    "connection_uptime": null,
+    "month_down": null,
+    "month_up": null,
+    "month_time": null,
+    "limit": null,
+    "login_error": "SIM non pronta nel router (controlla la SIM e il PIN)"
+   }
+  },
+  {
+   "in": [
+    {
+     "simStatus": "5",
+     "networkType": "7",
+     "roamingStatus": "1"
+    },
+    [
+     {
+      "networkType": "7",
+      "cellConnectionStatus": "1",
+      "band": "3",
+      "cid": "0",
+      "PCI": "1",
+      "RSRP": "-110",
+      "RSRQ": "-15",
+      "SNR": "-35",
+      "RSSI": "-90"
+     },
+     {
+      "networkType": "3",
+      "cellConnectionStatus": "1",
+      "band": "20",
+      "cid": "77"
+     },
+     {
+      "networkType": "3",
+      "cellConnectionStatus": "1",
+      "band": ""
+     }
+    ],
+    {
+     "curRxSpeed": "",
+     "totalStatistics": "123.45",
+     "enableDataLimit": "1",
+     "dataLimit": "0.5"
+    },
+    {
+     "spn": "OP"
+    },
+    {},
+    ""
+   ],
+   "out": {
+    "ok": true,
+    "firmware": "",
+    "operator": "OP",
+    "network": "4G+",
+    "connected": null,
+    "ip": "",
+    "roaming": true,
+    "bars": null,
+    "cell": "",
+    "ca": "B3+B20",
+    "lte": {
+     "rsrp": -110.0,
+     "rsrq": -15.0,
+     "sinr": -3.5,
+     "rssi": -90.0,
+     "band": "3",
+     "pci": "1"
+    },
+    "nr": {},
+    "rate_down": null,
+    "rate_up": null,
+    "connection_uptime": null,
+    "month_down": 123,
+    "month_up": null,
+    "month_time": null,
+    "limit": null
+   }
+  },
+  {
+   "in": [
+    {
+     "networkType": "8"
+    },
+    [
+     {
+      "networkType": "8",
+      "cellConnectionStatus": "1",
+      "band": "0",
+      "SSSINR": "-301"
+     }
+    ],
+    {},
+    {},
+    {},
+    ""
+   ],
+   "out": {
+    "ok": true,
+    "firmware": "",
+    "operator": "",
+    "network": "5G SA",
+    "connected": null,
+    "ip": "",
+    "roaming": false,
+    "bars": null,
+    "cell": "",
+    "ca": "",
+    "lte": {},
+    "nr": {
+     "band": "0"
+    },
+    "rate_down": null,
+    "rate_up": null,
+    "connection_uptime": null,
+    "month_down": null,
+    "month_up": null,
+    "month_time": null,
+    "limit": null
+   }
+  },
+  {
+   "in": [
+    {
+     "networkType": "2"
+    },
+    [],
+    {
+     "enableDataLimit": "0",
+     "dataLimit": "1000"
+    },
+    {},
+    {},
+    ""
+   ],
+   "out": {
+    "ok": true,
+    "firmware": "",
+    "operator": "",
+    "network": "3G",
+    "connected": null,
+    "ip": "",
+    "roaming": false,
+    "bars": null,
+    "cell": "",
+    "ca": "",
+    "lte": {},
+    "nr": {},
+    "rate_down": null,
+    "rate_up": null,
+    "connection_uptime": null,
+    "month_down": null,
+    "month_up": null,
+    "month_time": null,
+    "limit": null
+   }
+  }
+ ],
+ "network": {
+  "ENDC": "5G NSA",
+  "SA": "5G SA",
+  "LTE": "4G",
+  "WCDMA": "3G",
+  "NR5G-NSA": "5G NSA",
+  "lte-a": "4G",
+  "GSM": "GSM",
+  "": "",
+  "5G": "5G SA"
+ },
+ "js": [
+  [
+   "var ee=\"010001\"; var nn=\"ABC\"; var seq=\"123\";",
+   "nn",
+   "ABC"
+  ],
+  [
+   "$.ret=71233;",
+   "$.ret",
+   "71233"
+  ],
+  [
+   "var isLogined=1; var isBusy=0;",
+   "isLogined",
+   "1"
+  ],
+  [
+   "x.ret=5; $.ret=0;",
+   "$.ret",
+   "0"
+  ],
+  [
+   "var token=\"tok-123\";",
+   "token",
+   "tok-123"
+  ],
+  [
+   "var mytoken=\"a\"; var token = \"b\" ;",
+   "token",
+   "b"
+  ],
+  [
+   "nothing",
+   "token",
+   null
+  ]
+ ]
+}

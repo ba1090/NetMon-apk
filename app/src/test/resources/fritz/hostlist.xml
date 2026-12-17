@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<List>
+<Item><Index>2</Index><IPAddress>192.168.178.20</IPAddress><MACAddress>BB:00:00:00:00:04</MACAddress><Active>1</Active><HostName>NAS</HostName><InterfaceType>Ethernet</InterfaceType><X_AVM-DE_Port>2</X_AVM-DE_Port><X_AVM-DE_Speed>1000</X_AVM-DE_Speed><X_AVM-DE_Guest>0</X_AVM-DE_Guest><X_AVM-DE_Model></X_AVM-DE_Model></Item>
+<Item><Index>1</Index><IPAddress>192.168.178.30</IPAddress><MACAddress>BB:00:00:00:00:03</MACAddress><Active>1</Active><HostName>Telefono</HostName><InterfaceType>802.11</InterfaceType><X_AVM-DE_Port>0</X_AVM-DE_Port><X_AVM-DE_Speed>20</X_AVM-DE_Speed><X_AVM-DE_Guest>0</X_AVM-DE_Guest><X_AVM-DE_Model></X_AVM-DE_Model></Item>
+<Item><Index>3</Index><IPAddress>192.168.179.5</IPAddress><MACAddress>CC:00:00:00:00:07</MACAddress><Active>1</Active><HostName>Ospite</HostName><InterfaceType>802.11</InterfaceType><X_AVM-DE_Port>0</X_AVM-DE_Port><X_AVM-DE_Speed>0</X_AVM-DE_Speed><X_AVM-DE_Guest>1</X_AVM-DE_Guest><X_AVM-DE_Model></X_AVM-DE_Model></Item>
+<Item><Index>4</Index><IPAddress></IPAddress><MACAddress>BB:00:00:00:00:06</MACAddress><Active>0</Active><HostName>Vecchio</HostName><InterfaceType></InterfaceType><X_AVM-DE_Port>0</X_AVM-DE_Port><X_AVM-DE_Speed>0</X_AVM-DE_Speed><X_AVM-DE_Guest>0</X_AVM-DE_Guest><X_AVM-DE_Model>FRITZ!Fon</X_AVM-DE_Model></Item>
+</List>

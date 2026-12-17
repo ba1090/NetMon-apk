@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- http:// è ammesso solo verso la rete di casa: l'app lo controlla prima di salvare l'indirizzo
+     (come la sonda Python, valid_server_url). Android non sa distinguere gli IP privati qui. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

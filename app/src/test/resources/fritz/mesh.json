@@ -1,0 +1,20 @@
+{"schema_version":"5.2","nodes":[
+ {"uid":"n-1","device_name":"fritz.box","device_model":"FRITZ!Box 7590","device_mac_address":"AA:AA:AA:AA:AA:01","is_meshed":true,"mesh_role":"master",
+  "node_interfaces":[
+   {"uid":"i-1a","name":"AP:5G:0","type":"WLAN","current_channel":36,"node_links":[
+     {"uid":"l-1","type":"WLAN","state":"CONNECTED","node_interface_1_uid":"i-1a","node_interface_2_uid":"i-2a","cur_data_rate_rx":866000,"cur_data_rate_tx":780000,"max_data_rate_rx":1300000,"max_data_rate_tx":1300000,"rx_rcpi":120,"tx_rcpi":118},
+     {"uid":"l-2","type":"WLAN","state":"CONNECTED","node_interface_1_uid":"i-1a","node_interface_2_uid":"i-3a","cur_data_rate_rx":20000,"cur_data_rate_tx":15000,"rx_rcpi":255}]},
+   {"uid":"i-1b","name":"LAN:1","type":"LAN","node_links":[
+     {"uid":"l-3","type":"LAN","state":"CONNECTED","node_interface_1_uid":"i-1b","node_interface_2_uid":"i-4a","cur_data_rate_rx":1000000,"cur_data_rate_tx":1000000}]},
+   {"uid":"i-1c","name":"AP:2G:0","type":"WLAN","current_channel":6,"node_links":[
+     {"uid":"l-9","type":"WLAN","state":"DISCONNECTED","node_interface_1_uid":"i-1c","node_interface_2_uid":"i-6a"}]}]},
+ {"uid":"n-2","device_name":"Repeater 2400","device_model":"FRITZ!Repeater 2400","device_mac_address":"AA:AA:AA:AA:AA:02","is_meshed":true,"mesh_role":"slave",
+  "node_interfaces":[
+   {"uid":"i-2a","name":"UPLINK:5G:0","type":"WLAN","node_links":[]},
+   {"uid":"i-2b","name":"AP:2G:0","type":"WLAN","current_channel":11,"node_links":[
+     {"uid":"l-4","type":"WLAN","state":"CONNECTED","node_interface_1_uid":"i-2b","node_interface_2_uid":"i-5a","cur_data_rate_rx":65000,"cur_data_rate_tx":72000,"rx_rcpi":40}]}]},
+ {"uid":"n-3","device_name":"Telefono","device_mac_address":"BB:00:00:00:00:03","is_meshed":false,"mesh_role":"unknown","node_interfaces":[{"uid":"i-3a","name":"wlan0","type":"WLAN","node_links":[]}]},
+ {"uid":"n-4","device_name":"NAS","device_mac_address":"BB:00:00:00:00:04","is_meshed":false,"node_interfaces":[{"uid":"i-4a","name":"eth0","type":"LAN","node_links":[]}]},
+ {"uid":"n-5","device_name":"Stampante","device_mac_address":"BB:00:00:00:00:05","is_meshed":false,"node_interfaces":[{"uid":"i-5a","name":"wlan","type":"WLAN","node_links":[]}]},
+ {"uid":"n-6","device_name":"Vecchio","device_mac_address":"BB:00:00:00:00:06","is_meshed":false,"node_interfaces":[{"uid":"i-6a","name":"wlan","type":"WLAN","node_links":[]}]}
+]}
