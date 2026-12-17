@@ -111,6 +111,9 @@ class MainActivity : ComponentActivity() {
         ) notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         setContent { SondaTheme { Screen() } }
     }
+
+    override fun onResume() { super.onResume(); Updater.visible = true }
+    override fun onPause() { Updater.visible = false; super.onPause() }
 }
 
 /** Sezioni del menu laterale, una alla volta come nella pagina della sonda. */
@@ -180,6 +183,7 @@ private fun Screen() {
                         WifiCard()
                         BatteryCard()
                         BatteryHint()
+                        UpdateCard()
                         EventsCard()
                     }
                     Page.SERVER -> ServerCard(cfg) { url, token, name, interval ->
@@ -334,6 +338,42 @@ private fun WifiCard() {
                 }
             }
         }
+    }
+}
+
+/**
+ * Aggiornamento automatico dell'app: acceso di serie. Da Android 12 l'app si aggiorna da sola; prima
+ * arriva una notifica e basta un tocco. Serve il permesso di installare app, chiesto qui.
+ */
+@Composable
+private fun UpdateCard() {
+    val ctx = LocalContext.current
+    val p = pal
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { Updater.load(ctx) }
+    val st by Updater.state.collectAsStateWithLifecycle()
+    var auto by remember { mutableStateOf(Updater.autoEnabled(ctx)) }
+    var allowed by remember { mutableStateOf(Updater.canInstall(ctx)) }
+    LifecycleResumeEffect(Unit) { allowed = Updater.canInstall(ctx); onPauseOrDispose { } }
+    val fmt = remember { java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale.ITALY) }
+    Section("Aggiornamenti", SIcons.system,
+        hint = "La sonda controlla una volta al giorno se c'è una versione nuova e si aggiorna da sola" +
+            if (Build.VERSION.SDK_INT >= 31) "." else ": su questo Android arriva una notifica, toccala per installare.",
+        trailing = { Switch(checked = auto, onCheckedChange = { auto = it; Updater.setAuto(ctx, it) }) }) {
+        StatRow("Versione", BuildConfig.VERSION_NAME)
+        if (st.latest.isNotEmpty() && Updater.newer(st.latest, BuildConfig.VERSION_NAME))
+            StatRow("Disponibile", st.latest, p.warn)
+        if (st.lastCheck > 0) StatRow("Ultimo controllo", fmt.format(Date(st.lastCheck)))
+        if (st.message.isNotEmpty()) Hint(st.message)
+        if (!allowed) {
+            Note("Per aggiornarsi l'app deve poter installare app: attiva «Consenti da questa fonte».", p.warn)
+            OutlinedButton(onClick = {
+                ctx.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}")))
+            }) { Text("Consenti l'installazione") }
+        }
+        OutlinedButton(enabled = !st.checking, onClick = {
+            scope.launch { withContext(Dispatchers.IO) { Updater.check(ctx.applicationContext, manual = true) } }
+        }) { Text(if (st.checking) "Controllo…" else "Controlla ora") }
     }
 }
 

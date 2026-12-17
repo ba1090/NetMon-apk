@@ -77,6 +77,14 @@ class ProbeService : Service() {
                     checkEngine()
                 }
             }
+            // aggiornamento automatico: primo controllo dopo qualche minuto, poi Updater decide (circa una volta al giorno)
+            scope.launch(Dispatchers.IO) {
+                delay(3 * 60_000L)
+                while (true) {
+                    runCatching { Updater.maybeCheck(applicationContext) }
+                    delay(3600_000L)
+                }
+            }
         }
         return START_STICKY
     }
