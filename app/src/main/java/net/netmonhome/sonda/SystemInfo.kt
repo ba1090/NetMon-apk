@@ -61,6 +61,9 @@ object SystemInfo {
         o.put("remote_ops", false)              // niente riavvio né aggiornamenti dal server
         o.put("managed_by", MANAGED_BY)
         o.put("speedtest", true)                 // la sonda sa eseguire lo speedtest chiesto dalla pagina
+        o.put("scan", true)                      // e il controllo di sicurezza dei dispositivi
+        o.put("scan_modes", true)                // con le modalità veloce, standard e approfondito
+        o.put("port_check", true)                // e le porte già viste aperte quando il ping fallisce
         if (serverMs != null) o.put("server_ms", serverMs)
         return o
     }

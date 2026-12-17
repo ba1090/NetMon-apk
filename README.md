@@ -20,13 +20,14 @@ non va cambiato.
 | FRITZ!Box principale: Internet, IP pubblico, velocità, reti Wi-Fi e client, ospiti, mappa mesh, dispositivi in rete, fibra | sì (TR-064 riscritto in Kotlin al posto di `fritzconnection`) |
 | Traffico Internet del FRITZ!Box ogni `traffic_interval` secondi, anche nel buffer | sì |
 | Altri FRITZ!Box (fino a `fritz_max`, scelto dall'amministratore): ripetitori «solo Wi-Fi» o FRITZ!Box principali di un altro posto, con il loro traffico (`router_poll`) | sì |
+| Controllo di sicurezza di un dispositivo chiesto dalla pagina (veloce, standard, approfondito): porte aperte e domande innocue ai servizi (password, certificato), solo indirizzi della rete di casa | sì |
+| Porte già viste aperte provate quando il ping fallisce (`port_check`): il dispositivo resta acceso | sì |
 | Speedtest chiesto dalla pagina: latenza, jitter, download e upload con Cloudflare (4 connessioni, 8 s) | sì; in upload contano solo i blocchi confermati dal server, perché Android non dice quanti byte sono ancora nel buffer |
 
 La sonda si presenta come **gestita da Android** (`system.managed_by`): riavvio, aggiornamenti, reti
 Wi-Fi e watchdog non arrivano dal server, che lo spiega nella pagina della sonda.
 
-Non ancora presenti: router ZTE e TP-Link, controllo di sicurezza dei dispositivi
-(porte), cambio dell'indirizzo del server dalla pagina. Il server sa che questa sonda non li ha e non li
+Non ancora presenti: router ZTE e TP-Link, cambio dell'indirizzo del server dalla pagina. Il server sa che questa sonda non li ha e non li
 chiede.
 
 ## Uso
@@ -79,6 +80,7 @@ poi `./gradlew assembleRelease`.
 | `ReportBuffer.kt` | misure in attesa (`buffer.jsonl`) |
 | `Tr064.kt` | client TR-064 del FRITZ!Box: servizi, azioni SOAP, autenticazione Digest |
 | `Speedtest.kt` | speedtest con Cloudflare (come `run_speedtest` di `probe.py`) |
+| `Scanner.kt` | controllo di sicurezza e controllo delle porte (come `run_scan` e `port_check` di `probe.py`) |
 | `Fritz.kt` | riepilogo del FRITZ!Box (come la classe `Fritz` di `probe.py`) e campionatore del traffico |
 | `SystemInfo.kt` | stato del telefono per il campo `system` |
 | `ProbeService.kt` | servizio in primo piano con notifica e wake lock |

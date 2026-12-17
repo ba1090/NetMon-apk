@@ -52,6 +52,11 @@ class ProbeEngine(private val ctx: Context) {
     private val fritzJobs = HashMap<String, Deferred<JSONObject>>()                 // id -> riepilogo in corso
     private var speedReq: String? = null              // speedtest chiesto dalla pagina, in attesa
     private val speedDone = LinkedHashSet<String>()   // già misurati (il server smette di chiederli dopo l'ack)
+    private var scanReq: Triple<String, String, String>? = null   // controllo di sicurezza chiesto: id, host, modalità
+    private val scanDone = LinkedHashSet<String>()
+    private var scanJob: Deferred<JSONObject>? = null  // controllo in corso (in un filo a parte, fino a 15 minuti)
+    private var scanResult: JSONObject? = null         // risultato da inviare finché il server non lo conferma
+    @Volatile private var portCheck: Map<String, List<Int>> = emptyMap()   // porte da provare se il ping fallisce
 
     private var pushConfig = true            // al primo giro la configurazione va comunque al server
     private var dupError = false
@@ -109,6 +114,7 @@ class ProbeEngine(private val ctx: Context) {
             ProbeState.update { it.copy(speedtestRunning = false, lastSpeedtest = r) }
             r
         }
+        val scan = scanStep(scope)
         val measured = JSONObject()
         for ((name, r) in results) {
             measured.put(name, JSONObject().apply {
@@ -116,6 +122,14 @@ class ProbeEngine(private val ctx: Context) {
                 put("host", cfg.devices[name])
                 put("rtt", r.rtt ?: JSONObject.NULL)
             })
+        }
+        // niente ping, ma una porta già vista aperta risponde: il dispositivo è acceso
+        val down = results.filterValues { !it.ok }.keys.toList()
+        if (down.isNotEmpty() && portCheck.isNotEmpty()) {
+            val pc = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                runCatching { Scanner.portCheck(cfg.devices, down, portCheck) }.getOrDefault(emptyMap())
+            }
+            for ((n, port) in pc) measured.getJSONObject(n).put("port", port)
         }
         val record = JSONObject().put("ts", System.currentTimeMillis() / 1000.0).put("devices", measured)
         val payload = JSONObject()
@@ -137,6 +151,7 @@ class ProbeEngine(private val ctx: Context) {
         }
         if (others.length() > 0) payload.put("fritz_boxes", others)    // gli altri FRITZ!Box
         if (speed != null) payload.put("speedtest", speed)
+        if (scan != null) payload.put("scan", scan)
         val traffic = sampler.take()
         traffic["main"]?.let {
             payload.put("traffic", it)
@@ -163,6 +178,10 @@ class ProbeEngine(private val ctx: Context) {
             if (dupError) Log.i(TAG, "Il server accetta di nuovo i dati di questa sonda")
             dupError = false
             speedtestRequested(reply.opt("speedtest"))
+            reply.optString("scan_ack").takeIf { it.isNotEmpty() && it == scanResult?.optString("id") }?.let { scanResult = null }
+            scanRequested(reply.opt("scan"))
+            reply.optJSONObject("port_check")?.let { portCheck = Scanner.portCheckFrom(it) }
+                ?: run { if (reply.has("port_check")) portCheck = emptyMap() }
             if (speed != null && reply.optString("speedtest_ack") != speed.optString("id")) {
                 Log.w(TAG, "Risultato dello speedtest non confermato dal server")
             }
@@ -211,6 +230,33 @@ class ProbeEngine(private val ctx: Context) {
         }
     }
 
+    private fun scanRequested(req: Any?) {
+        val r = req as? JSONObject ?: return
+        val id = r.optString("id").take(40).takeIf { it.isNotEmpty() } ?: return
+        if (id in scanDone || scanJob != null || scanResult != null) return
+        val mode = r.optString("mode").takeIf { it in Scanner.BUDGET } ?: "standard"
+        scanReq = Triple(id, r.optString("host").take(253), mode)
+    }
+
+    /** Nel ciclo: avvia il controllo chiesto, raccoglie il risultato quando è pronto. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private fun scanStep(scope: CoroutineScope): JSONObject? {
+        val job = scanJob
+        val req = scanReq
+        if (job == null && req != null && scanResult == null) {
+            scanReq = null
+            scanDone += req.first
+            while (scanDone.size > 50) scanDone.remove(scanDone.first())
+            scanJob = scope.async(Dispatchers.IO) { Scanner.run(req.first, req.second, req.third) }
+        } else if (job != null && job.isCompleted) {
+            scanJob = null
+            scanResult = runCatching { job.getCompleted() }.getOrElse { e ->
+                JSONObject().put("id", scanDone.lastOrNull()).put("ok", false).put("error", (e.message ?: "non riuscito").take(200))
+            }
+        }
+        return scanResult
+    }
+
     private fun fritzFor(id: String): Fritz = fritzes.getOrPut(id) { Fritz() }
 
     /** Richiesta di speedtest dal server (risposta al report o al controllo della configurazione). */
@@ -249,6 +295,7 @@ class ProbeEngine(private val ctx: Context) {
                         timeoutSec = 10)
                     lastContact = SystemClock.elapsedRealtime()
                     speedtestRequested(reply.opt("speedtest"))
+                    scanRequested(reply.opt("scan"))
                     val updated = applyReply(cfg, reply)
                     if (updated !== cfg) return            // riparte subito con la nuova configurazione
                     cfg = updated

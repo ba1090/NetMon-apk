@@ -239,7 +239,7 @@ data class ProbeConfig(
         /** IP (senza zona IPv6) o nome: come valid_host() in probe.py. Mai un trattino iniziale. */
         fun validHost(h: String): Boolean {
             if (h.isEmpty() || h.contains('%')) return false
-            if (h.contains(':')) return parseIp(h) is Inet6Address
+            if (h.contains(':')) return parseIp(h) != null      // ::ffff:a.b.c.d Java lo dà già come IPv4
             if (IPV4_RE.matches(h)) return parseIp(h) is Inet4Address
             return HOST_RE.matches(h)
         }
