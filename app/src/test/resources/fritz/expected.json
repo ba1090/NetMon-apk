@@ -1,0 +1,107 @@
+{
+ "mesh": {
+  "nodes": [
+   {
+    "name": "fritz.box",
+    "model": "FRITZ!Box 7590",
+    "master": true,
+    "up": null,
+    "parent": "",
+    "clients": [
+     {
+      "name": "NAS",
+      "band": "cavo",
+      "rate": 1000000,
+      "signal": null,
+      "weak": false
+     },
+     {
+      "name": "Telefono",
+      "band": "5 GHz",
+      "rate": 20000,
+      "signal": null,
+      "weak": true
+     }
+    ],
+    "more": 0
+   },
+   {
+    "name": "Repeater 2400",
+    "model": "FRITZ!Repeater 2400",
+    "master": false,
+    "up": {
+     "type": "5 GHz",
+     "rate": 866000,
+     "max": 1300000,
+     "signal": -50
+    },
+    "parent": "fritz.box",
+    "clients": [
+     {
+      "name": "Stampante",
+      "band": "2,4 GHz",
+      "rate": 72000,
+      "signal": -90,
+      "weak": true
+     }
+    ],
+    "more": 0
+   }
+  ],
+  "clients": 3
+ },
+ "netdev": [
+  {
+   "name": "NAS",
+   "ip": "192.168.178.20",
+   "on": true,
+   "via": "lan",
+   "port": 2,
+   "node": "fritz.box",
+   "band": null,
+   "signal": null,
+   "rate": 1000,
+   "model": "",
+   "guest": false
+  },
+  {
+   "name": "Ospite",
+   "ip": "192.168.179.5",
+   "on": true,
+   "via": "wifi",
+   "port": null,
+   "node": null,
+   "band": null,
+   "signal": null,
+   "rate": null,
+   "model": "",
+   "guest": true
+  },
+  {
+   "name": "Telefono",
+   "ip": "192.168.178.30",
+   "on": true,
+   "via": "wifi",
+   "port": null,
+   "node": "fritz.box",
+   "band": "5 GHz",
+   "signal": null,
+   "rate": 20,
+   "model": "",
+   "guest": false
+  },
+  {
+   "name": "Vecchio",
+   "ip": "",
+   "on": false,
+   "via": "",
+   "port": null,
+   "node": null,
+   "band": null,
+   "signal": null,
+   "rate": null,
+   "model": "FRITZ!Fon",
+   "guest": false
+  }
+ ]
+}

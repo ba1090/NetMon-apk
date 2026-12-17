@@ -3,9 +3,16 @@ package net.netmonhome.sonda
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -38,15 +45,22 @@ class ProbeEngine(private val ctx: Context) {
     private val storage = Storage(ctx)
     private val buffer = ReportBuffer(ctx.filesDir)
     private val client = ServerClient(storage.instanceId(), SystemInfo.hostName())
+    private val fritz = Fritz()
+    private val sampler = TrafficSampler(fritz)
+    private var fritzJob: Deferred<JSONObject?>? = null
 
     private var pushConfig = true            // al primo giro la configurazione va comunque al server
     private var dupError = false
     private var serverMs: Long? = null
     private var lastContact = SystemClock.elapsedRealtime()
 
-    suspend fun run() {
+    suspend fun run() = coroutineScope {
         var cycle = 0
         ProbeState.update { it.copy(running = true, buffered = buffer.count()) }
+        // traffico del FRITZ!Box: un campione ogni traffic_interval secondi, separato dai ping
+        launch(Dispatchers.IO) {
+            while (true) delay(runCatching { sampler.sample(storage.loadConfig()) }.getOrDefault(30_000L))
+        }
         try {
             while (true) {
                 currentCoroutineContext().ensureActive()
@@ -58,7 +72,7 @@ class ProbeEngine(private val ctx: Context) {
                     continue
                 }
                 cycle++
-                cfg = runCycle(cfg, cycle)
+                cfg = runCycle(this, cfg, cycle)
                 waitNext(cfg, start)
             }
         } finally {
@@ -66,8 +80,12 @@ class ProbeEngine(private val ctx: Context) {
         }
     }
 
-    private suspend fun runCycle(start: ProbeConfig, cycle: Int): ProbeConfig {
+    private suspend fun runCycle(scope: CoroutineScope, start: ProbeConfig, cycle: Int): ProbeConfig {
         var cfg = start
+        // riepilogo del FRITZ!Box in parallelo ai ping (se il precedente è ancora in corso, si aspetta quello)
+        val job = fritzJob?.takeIf { it.isActive }
+            ?: (if (cfg.fritzEnabled && cfg.fritzHost.isNotEmpty()) scope.async(Dispatchers.IO) { fritz.summary(cfg) } else null)
+        fritzJob = job
         val results = Pinger.pingAll(cfg.devices, cfg.pingCount, cfg.pingTimeout, cfg.pingParallel, cycle)
         val measured = JSONObject()
         for ((name, r) in results) {
@@ -87,6 +105,15 @@ class ProbeEngine(private val ctx: Context) {
         // Senza dispositivi (app appena installata) non si manda la configurazione: il server la
         // rifiuterebbe, e se ne ha una la rimanda lui con la risposta
         if (pushConfig && cfg.devices.isNotEmpty()) payload.put("config", cfg.sharedJson())
+        if (job != null) {
+            val summary = withTimeoutOrNull(60_000) { job.await() }
+                ?: JSONObject().put("ok", false).put("error", "il FRITZ!Box non ha risposto in tempo")
+            payload.put("fritz", summary)
+        }
+        sampler.take()?.let { traffic ->
+            payload.put("traffic", traffic)
+            record.put("traffic", traffic)          // se l'invio fallisce finisce nel buffer su disco
+        }
         runCatching { payload.put("system", SystemInfo.collect(ctx, buffer.count(), serverMs)) }
 
         var error: String? = null

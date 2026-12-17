@@ -52,6 +52,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -109,6 +113,12 @@ private fun Screen() {
         BatteryHint()
         DevicesCard(cfg, status) { devices ->
             val updated = storage.loadConfig().let { it.copy(devices = devices, configRev = it.configRev + 1) }
+            storage.saveConfig(updated)
+            cfg = updated
+        }
+        FritzCard(cfg) { on, host, user, password ->
+            val updated = storage.loadConfig().copy(fritzEnabled = on, fritzHost = host, fritzUser = user,
+                fritzPassword = password)
             storage.saveConfig(updated)
             cfg = updated
         }
@@ -266,6 +276,62 @@ private fun ServerCard(cfg: ProbeConfig, onSave: (String, String, String, Int) -
                     msg = "Salvato" to true
                 }
             }) { Text("Salva") }
+        }
+    }
+}
+
+@Composable
+private fun FritzCard(cfg: ProbeConfig, onSave: (Boolean, String, String, String) -> Unit) {
+    var on by remember(cfg.fritzEnabled) { mutableStateOf(cfg.fritzEnabled) }
+    var host by remember(cfg.fritzHost) { mutableStateOf(cfg.fritzHost) }
+    var user by remember(cfg.fritzUser) { mutableStateOf(cfg.fritzUser) }
+    var password by remember(cfg.fritzPassword) { mutableStateOf(cfg.fritzPassword) }
+    var msg by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var testing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("FRITZ!Box", style = MaterialTheme.typography.titleMedium)
+                    Text("Internet, traffico, Wi-Fi, ospiti e rete mesh", style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(checked = on, onCheckedChange = { on = it })
+            }
+            if (on) {
+                OutlinedTextField(host, { host = it.trim() }, label = { Text("Indirizzo (es. 192.168.178.1)") },
+                    singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(user, { user = it.trim() }, label = { Text("Utente (vuoto = ultimo che ha fatto l'accesso)") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(password, { password = it }, label = { Text("Password") }, singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                Text("Nel FRITZ!Box: Sistema → Utenti FRITZ!Box, un utente con «Impostazioni FRITZ!Box»; " +
+                    "Rete domestica → Rete → Impostazioni di rete: «Consenti accesso per applicazioni» acceso. " +
+                    "Utente e password restano sul telefono.", style = MaterialTheme.typography.bodySmall)
+            }
+            msg?.let { (t, ok) -> Text(t, color = if (ok) GREEN else RED, style = MaterialTheme.typography.bodySmall) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = {
+                    msg = if (on && !ProbeConfig.validHost(host)) "Indirizzo del FRITZ!Box non valido" to false
+                    else { onSave(on, host, user, password); "Salvato" to true }
+                }) { Text("Salva") }
+                if (on) OutlinedButton(enabled = !testing && ProbeConfig.validHost(host), onClick = {
+                    testing = true
+                    msg = "Collegamento al FRITZ!Box…" to true
+                    val test = cfg.copy(fritzEnabled = true, fritzHost = host, fritzUser = user, fritzPassword = password)
+                    scope.launch {
+                        val s = withContext(Dispatchers.IO) { Fritz().summary(test) }
+                        msg = if (s?.optBoolean("ok") == true) {
+                            val model = s.optString("model").ifEmpty { "FRITZ!Box" }
+                            val net = when (s.opt("connected")) { true -> "Internet collegato"; false -> "Internet scollegato"; else -> "" }
+                            listOf(model, s.optString("firmware").takeIf { it.isNotEmpty() }?.let { "FRITZ!OS $it" }, net)
+                                .filter { !it.isNullOrEmpty() }.joinToString(" · ") to true
+                        } else "Errore: ${s?.optString("error") ?: "nessuna risposta"}" to false
+                        testing = false
+                    }
+                }) { Text("Prova") }
+            }
         }
     }
 }

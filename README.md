@@ -17,11 +17,13 @@ non va cambiato.
 | Token usato da un altro dispositivo (409): dati trattenuti, messaggio nell'app | sì |
 | Sonda spostata dal server (410 `moved`) | sì |
 | Stato del telefono in `system`: modello, Android, memoria, spazio, batteria, rete, segnale Wi-Fi | sì, con le stesse chiavi |
+| FRITZ!Box principale: Internet, IP pubblico, velocità, reti Wi-Fi e client, ospiti, mappa mesh, dispositivi in rete, fibra | sì (TR-064 riscritto in Kotlin al posto di `fritzconnection`) |
+| Traffico Internet del FRITZ!Box ogni `traffic_interval` secondi, anche nel buffer | sì |
 
 La sonda si presenta come **gestita da Android** (`system.managed_by`): riavvio, aggiornamenti, reti
 Wi-Fi e watchdog non arrivano dal server, che lo spiega nella pagina della sonda.
 
-Non ancora presenti: FRITZ!Box, router ZTE e TP-Link, speedtest, controllo di sicurezza dei dispositivi
+Non ancora presenti: altri FRITZ!Box oltre al primo (ripetitori, altri posti), router ZTE e TP-Link, speedtest, controllo di sicurezza dei dispositivi
 (porte), cambio dell'indirizzo del server dalla pagina. Il server sa che questa sonda non li ha e non li
 chiede.
 
@@ -32,8 +34,12 @@ chiede.
    della sonda → *Salva*.
 3. Aggiungi i dispositivi (nome e IP), oppure lasciali vuoti se il server li ha già: arrivano con la
    prima risposta.
-4. Accendi l'interruttore *Sonda*. Resta una notifica fissa: la sonda gira con lo schermo spento.
-5. Tocca *Escludi dall'ottimizzazione* e lascia il telefono in carica. Su alcuni telefoni (Xiaomi,
+4. FRITZ!Box (facoltativo): accendi l'interruttore, scrivi indirizzo, utente e password, premi
+   *Prova* e poi *Salva*. Nel FRITZ!Box serve un utente con *Impostazioni FRITZ!Box* e, in *Rete
+   domestica → Rete → Impostazioni di rete*, *Consenti accesso per applicazioni*. Utente e password
+   restano sul telefono: al server va solo il riepilogo.
+5. Accendi l'interruttore *Sonda*. Resta una notifica fissa: la sonda gira con lo schermo spento.
+6. Tocca *Escludi dall'ottimizzazione* e lascia il telefono in carica. Su alcuni telefoni (Xiaomi,
    Huawei, Samsung…) va anche permesso l'avvio automatico nelle impostazioni della batteria.
 
 Dopo un riavvio del telefono la sonda riparte da sola, se era accesa.
@@ -69,6 +75,8 @@ poi `./gradlew assembleRelease`.
 | `Pinger.kt` | ping con il comando di sistema, in parallelo e a rotazione |
 | `ServerClient.kt` | richieste HTTP al server, errori 409/410 |
 | `ReportBuffer.kt` | misure in attesa (`buffer.jsonl`) |
+| `Tr064.kt` | client TR-064 del FRITZ!Box: servizi, azioni SOAP, autenticazione Digest |
+| `Fritz.kt` | riepilogo del FRITZ!Box (come la classe `Fritz` di `probe.py`) e campionatore del traffico |
 | `SystemInfo.kt` | stato del telefono per il campo `system` |
 | `ProbeService.kt` | servizio in primo piano con notifica e wake lock |
 | `BootReceiver.kt` | riaccensione dopo il riavvio del telefono |

@@ -31,6 +31,11 @@ data class ProbeConfig(
     val fritzMax: Int = 4,
     val configPoll: Int = 60,
     val configRev: Int = 0,
+    // FRITZ!Box principale: solo locale, mai inviato al server (al server va solo il riepilogo)
+    val fritzEnabled: Boolean = false,
+    val fritzHost: String = "192.168.178.1",
+    val fritzUser: String = "",
+    val fritzPassword: String = "",
 ) {
     /** Pronta per partire: indirizzo valido e token presente. I dispositivi possono arrivare dal server. */
     val ready: Boolean get() = validServerUrl(serverUrl) && token.isNotBlank() && NAME_RE.matches(probeName)
@@ -65,6 +70,10 @@ data class ProbeConfig(
         put("token", token)
         put("config_poll", configPoll)
         put("config_rev", configRev)
+        put("fritz_enabled", fritzEnabled)
+        put("fritz_host", fritzHost)
+        put("fritz_user", fritzUser)
+        put("fritz_password", fritzPassword)
     }
 
     /**
@@ -156,6 +165,10 @@ data class ProbeConfig(
                 fritzMax = o.optInt("fritz_max", d.fritzMax),
                 configPoll = o.optInt("config_poll", d.configPoll),
                 configRev = o.optInt("config_rev", d.configRev),
+                fritzEnabled = o.optBoolean("fritz_enabled", d.fritzEnabled),
+                fritzHost = o.optString("fritz_host", d.fritzHost),
+                fritzUser = o.optString("fritz_user", d.fritzUser),
+                fritzPassword = o.optString("fritz_password", d.fritzPassword),
             )
         }
 
