@@ -28,6 +28,8 @@ data class ProbeStatus(
     val error: String? = null,               // ultimo errore di invio
     val refused: String? = null,             // il server rifiuta i dati (token usato da un altro dispositivo)
     val serverMs: Long? = null,
+    val speedtestRunning: Boolean = false,
+    val lastSpeedtest: JSONObject? = null,
 )
 
 object ProbeState {
@@ -48,6 +50,8 @@ class ProbeEngine(private val ctx: Context) {
     private val fritz = Fritz()
     private val sampler = TrafficSampler(fritz)
     private var fritzJob: Deferred<JSONObject?>? = null
+    private var speedReq: String? = null              // speedtest chiesto dalla pagina, in attesa
+    private val speedDone = LinkedHashSet<String>()   // già misurati (il server smette di chiederli dopo l'ack)
 
     private var pushConfig = true            // al primo giro la configurazione va comunque al server
     private var dupError = false
@@ -87,6 +91,16 @@ class ProbeEngine(private val ctx: Context) {
             ?: (if (cfg.fritzEnabled && cfg.fritzHost.isNotEmpty()) scope.async(Dispatchers.IO) { fritz.summary(cfg) } else null)
         fritzJob = job
         val results = Pinger.pingAll(cfg.devices, cfg.pingCount, cfg.pingTimeout, cfg.pingParallel, cycle)
+        // speedtest chiesto dalla pagina: alla fine del ciclo dei ping, risultato con questo report
+        val speed = speedReq?.let { id ->
+            speedReq = null
+            ProbeState.update { it.copy(speedtestRunning = true) }
+            val r = kotlinx.coroutines.withContext(Dispatchers.IO) { Speedtest().run(id) }
+            speedDone += id
+            while (speedDone.size > 50) speedDone.remove(speedDone.first())
+            ProbeState.update { it.copy(speedtestRunning = false, lastSpeedtest = r) }
+            r
+        }
         val measured = JSONObject()
         for ((name, r) in results) {
             measured.put(name, JSONObject().apply {
@@ -110,6 +124,7 @@ class ProbeEngine(private val ctx: Context) {
                 ?: JSONObject().put("ok", false).put("error", "il FRITZ!Box non ha risposto in tempo")
             payload.put("fritz", summary)
         }
+        if (speed != null) payload.put("speedtest", speed)
         sampler.take()?.let { traffic ->
             payload.put("traffic", traffic)
             record.put("traffic", traffic)          // se l'invio fallisce finisce nel buffer su disco
@@ -128,6 +143,10 @@ class ProbeEngine(private val ctx: Context) {
             lastContact = SystemClock.elapsedRealtime()
             if (dupError) Log.i(TAG, "Il server accetta di nuovo i dati di questa sonda")
             dupError = false
+            speedtestRequested(reply.opt("speedtest"))
+            if (speed != null && reply.optString("speedtest_ack") != speed.optString("id")) {
+                Log.w(TAG, "Risultato dello speedtest non confermato dal server")
+            }
             cfg = applyReply(cfg, reply)
             val serverRev = reply.optInt("config_rev", 0)
             pushConfig = serverRev < cfg.configRev || !reply.optBoolean("has_config", false)
@@ -173,6 +192,12 @@ class ProbeEngine(private val ctx: Context) {
         }
     }
 
+    /** Richiesta di speedtest dal server (risposta al report o al controllo della configurazione). */
+    private fun speedtestRequested(req: Any?) {
+        val id = (req as? JSONObject)?.optString("id")?.take(40)?.takeIf { it.isNotEmpty() } ?: return
+        if (id !in speedDone) speedReq = id
+    }
+
     private fun followMove(cfg: ProbeConfig, url: String) {
         if (!ProbeConfig.validServerUrl(url)) {
             Log.e(TAG, "Indirizzo di spostamento non valido ricevuto dal server: ${url.take(200)}")
@@ -202,6 +227,7 @@ class ProbeEngine(private val ctx: Context) {
                         cfg.token, params = mapOf("probe" to cfg.probeName, "rev" to cfg.configRev.toString()),
                         timeoutSec = 10)
                     lastContact = SystemClock.elapsedRealtime()
+                    speedtestRequested(reply.opt("speedtest"))
                     val updated = applyReply(cfg, reply)
                     if (updated !== cfg) return            // riparte subito con la nuova configurazione
                     cfg = updated

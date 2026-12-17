@@ -60,6 +60,7 @@ object SystemInfo {
         o.put("full_update", false)
         o.put("remote_ops", false)              // niente riavvio né aggiornamenti dal server
         o.put("managed_by", MANAGED_BY)
+        o.put("speedtest", true)                 // la sonda sa eseguire lo speedtest chiesto dalla pagina
         if (serverMs != null) o.put("server_ms", serverMs)
         return o
     }

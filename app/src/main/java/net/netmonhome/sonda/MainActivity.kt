@@ -161,6 +161,12 @@ private fun StatusCard(s: ProbeStatus, enabled: Boolean, ready: Boolean, onToggl
                 if (s.buffered > 0) Text("${s.buffered} misure in attesa di invio",
                     style = MaterialTheme.typography.bodySmall)
             }
+            if (s.speedtestRunning) Text("Speedtest in corso…", style = MaterialTheme.typography.bodySmall)
+            s.lastSpeedtest?.let { st ->
+                Text(if (st.optBoolean("ok")) "Ultimo speedtest: ↓ ${st.opt("down_mbps")} ↑ ${st.opt("up_mbps")} Mbit/s, " +
+                    "ping ${st.opt("ping_ms")} ms" else "Ultimo speedtest non riuscito: ${st.optString("error")}",
+                    style = MaterialTheme.typography.bodySmall)
+            }
             s.refused?.let {
                 Card(colors = CardDefaults.cardColors(containerColor = RED.copy(alpha = 0.12f))) {
                     Text("Il server rifiuta i dati: $it", Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)

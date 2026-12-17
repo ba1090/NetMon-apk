@@ -48,6 +48,10 @@ android {
     }
     testOptions {
         unitTests.isReturnDefaultValues = true
+        unitTests.all { test ->
+            System.getProperty("netmon.live")?.let { test.systemProperty("netmon.live", it) }
+            test.testLogging.showStandardStreams = System.getProperty("netmon.live") != null
+        }
     }
 }
 
