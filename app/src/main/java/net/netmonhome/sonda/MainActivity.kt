@@ -2,7 +2,10 @@ package net.netmonhome.sonda
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -69,6 +72,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -170,6 +174,7 @@ private fun Screen() {
                             if (on) ProbeService.start(ctx) else ProbeService.stop(ctx)
                             enabled = on
                         }
+                        BatteryCard()
                         BatteryHint()
                     }
                     Page.SERVER -> ServerCard(cfg) { url, token, name, interval ->
@@ -276,6 +281,36 @@ private fun StatRow(label: String, value: String, color: Color = pal.ink) {
     Row(Modifier.fillMaxWidth().padding(start = 54.dp)) {
         Text(label, Modifier.width(130.dp), fontSize = 14.sp, color = pal.muted)
         Text(value, Modifier.weight(1f), fontSize = 14.sp, color = color)
+    }
+}
+
+/** Batteria del telefono, aggiornata quando Android ne annuncia un cambiamento. */
+@Composable
+private fun BatteryCard() {
+    val ctx = LocalContext.current
+    var b by remember { mutableStateOf(SystemInfo.battery(ctx)) }
+    DisposableEffect(Unit) {
+        val rx = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) { b = SystemInfo.battery(i) }
+        }
+        ContextCompat.registerReceiver(ctx, rx, IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { ctx.unregisterReceiver(rx) }
+    }
+    val bat = b ?: return
+    val p = pal
+    val color = when {
+        !bat.onPower && (bat.pct ?: 100) <= 20 -> p.bad
+        !bat.onPower || bat.status == "not_charging" -> p.warn
+        else -> p.ok
+    }
+    Section("Batteria", SIcons.battery, hint = "La sonda deve restare alla corrente: a batteria si spegne quando si scarica.",
+        trailing = { Row(verticalAlignment = Alignment.CenterVertically) {
+            Led(color)
+            Spacer(Modifier.width(6.dp))
+            Text(bat.pct?.let { "$it%" } ?: "—", fontFamily = Mono, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = p.ink)
+        } }) {
+        StatRow("Stato", bat.describe(), color)
+        bat.tempC?.let { StatRow("Temperatura", "%.1f °C".format(it).replace('.', ','), if (it >= 45) p.warn else p.ink) }
     }
 }
 

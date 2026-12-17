@@ -70,15 +70,55 @@ object SystemInfo {
         return o
     }
 
-    private fun battery(ctx: Context, o: JSONObject) {
-        val i: Intent = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return
-        val temp = i.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
-        if (temp != Int.MIN_VALUE) o.put("temp_c", temp / 10.0)        // temperatura della batteria
+    /** Batteria del telefono: livello, stato della carica, alimentazione e temperatura. */
+    data class Battery(val pct: Int?, val status: String?, val plugged: String?, val tempC: Double?) {
+        val onPower get() = plugged != null
+        /** Testo per l'app, es. «In carica (USB)» o «Scollegato dalla corrente». */
+        fun describe(): String {
+            val src = when (plugged) { "ac" -> "rete elettrica"; "usb" -> "USB"; "wireless" -> "wireless"; "dock" -> "base"; else -> null }
+            return when (status) {
+                "charging" -> "In carica" + (src?.let { " ($it)" } ?: "")
+                "full" -> "Carica completa" + (src?.let { ", alla corrente ($it)" } ?: "")
+                "not_charging" -> "Alla corrente ma non si carica" + (src?.let { " ($it)" } ?: "")
+                "discharging" -> "Si scarica: scollegato dalla corrente"
+                else -> if (src != null) "Alla corrente ($src)" else "Scollegato dalla corrente"
+            }
+        }
+    }
+
+    fun battery(i: Intent): Battery {
         val level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
         val scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
-        if (level >= 0 && scale > 0) o.put("battery_pct", level * 100 / scale)
-        val plugged = i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
-        o.put("battery_charging", plugged != 0)
+        val temp = i.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
+        val status = when (i.getIntExtra(BatteryManager.EXTRA_STATUS, -1)) {
+            BatteryManager.BATTERY_STATUS_CHARGING -> "charging"
+            BatteryManager.BATTERY_STATUS_DISCHARGING -> "discharging"
+            BatteryManager.BATTERY_STATUS_FULL -> "full"
+            BatteryManager.BATTERY_STATUS_NOT_CHARGING -> "not_charging"
+            else -> null
+        }
+        val plugged = when (i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)) {
+            BatteryManager.BATTERY_PLUGGED_AC -> "ac"
+            BatteryManager.BATTERY_PLUGGED_USB -> "usb"
+            BatteryManager.BATTERY_PLUGGED_WIRELESS -> "wireless"
+            8 -> "dock"                                     // BATTERY_PLUGGED_DOCK (API 33)
+            0 -> null
+            else -> "ac"
+        }
+        return Battery(if (level >= 0 && scale > 0) level * 100 / scale else null, status, plugged,
+            if (temp != Int.MIN_VALUE) temp / 10.0 else null)
+    }
+
+    fun battery(ctx: Context): Battery? =
+        ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.let(::battery)
+
+    private fun battery(ctx: Context, o: JSONObject) {
+        val b = battery(ctx) ?: return
+        b.tempC?.let { o.put("temp_c", it) }                          // temperatura della batteria
+        b.pct?.let { o.put("battery_pct", it) }
+        o.put("battery_charging", b.onPower)                           // alla corrente (nome storico)
+        o.put("battery_status", b.status ?: JSONObject.NULL)           // charging, discharging, full, not_charging
+        o.put("battery_plugged", b.plugged ?: JSONObject.NULL)         // ac, usb, wireless, dock; null = a batteria
     }
 
     private fun network(ctx: Context, o: JSONObject) {
