@@ -101,6 +101,6 @@ poi `./gradlew assembleRelease`.
 
 ## Versione
 
-L'app ha la stessa versione del server NetMonLight: è nel file `VERSION` (es. `1.2.20261216.232041`) e la sonda
+L'app ha la stessa versione del server NetMonLight: è nel file `VERSION` (es. `1.2.20261217.120500`) e la sonda
 la manda al server in `system.version`. Quando esce una versione nuova del server, copia il suo `VERSION` qui.
 Il `versionCode` per Android viene da data e ora della versione, così ogni versione nuova si installa come aggiornamento.
