@@ -505,9 +505,10 @@ class Fritz(private val clock: () -> Long = { SystemClock.elapsedRealtime() }, p
  * intervallo (routerEvery), campioni [ts, up bit/s, down bit/s, durata s] tenuti per FRITZ!Box fino al
  * report successivo (al massimo 5000 ciascuno). I FRITZ «solo Wi-Fi» non hanno traffico Internet.
  */
-class TrafficSampler(private val fritzFor: (String) -> Fritz) {
+class TrafficSampler(private val fritzFor: (String) -> Fritz,
+                     private val mobile: (ProbeConfig) -> List<Pair<String, MobileRouter>> = { emptyList() }) {
     private class State(var prev: Triple<Double, Long, Long>? = null, var due: Long = 0, var downUntil: Long = 0,
-                        var lastError: Long = 0, val samples: ArrayDeque<JSONArray> = ArrayDeque())
+                        var lastError: Long = 0, val samples: ArrayDeque<JSONArray> = ArrayDeque(), var seen: Double = 0.0)
     private val boxes = HashMap<String, State>()
 
     /** Campioni raccolti dall'ultimo report, per id del FRITZ!Box. */
@@ -524,8 +525,20 @@ class TrafficSampler(private val fritzFor: (String) -> Fritz) {
     /** Legge i FRITZ!Box di turno; restituisce i millisecondi da aspettare prima del prossimo giro. */
     fun step(cfg: ProbeConfig, now: Long = SystemClock.elapsedRealtime()): Long {
         val active = cfg.fritzBoxes().filter { it.role == "main" && cfg.routerEvery(it.id) > 0 }
-        synchronized(this) { boxes.keys.retainAll(active.map { it.id }.toSet()) }
-        if (active.isEmpty()) return 30_000
+        // router 4G/5G: stesso storico, id «zte» e «tplink»
+        val routers = runCatching { mobile(cfg) }.getOrDefault(emptyList())
+        synchronized(this) { boxes.keys.retainAll(active.map { it.id }.toSet() + routers.map { it.first }) }
+        if (active.isEmpty() && routers.isEmpty()) return 30_000
+        for ((id, router) in routers) {
+            val st = synchronized(this) { boxes.getOrPut(id) { State() } }
+            if (now < st.due) continue
+            st.due = now + MOBILE_CHECK * 1000L
+            // nessuna richiesta in più al router: i contatori arrivano con il riepilogo (uno al controllo)
+            val snap = router.countersSnapshot() ?: continue
+            if (snap.ts <= st.seen) continue                  // nessun riepilogo nuovo dall'ultimo campione
+            st.seen = snap.ts
+            add(id, snap, MOBILE_CHECK)
+        }
         for (box in active) {
             val st = synchronized(this) { boxes.getOrPut(box.id) { State() } }
             val every = maxOf(2, cfg.routerEvery(box.id))
@@ -534,7 +547,8 @@ class TrafficSampler(private val fritzFor: (String) -> Fritz) {
                 st.due = now + every * 1000L
             }
         }
-        val next = synchronized(this) { active.minOf { maxOf(boxes[it.id]?.due ?: now, boxes[it.id]?.downUntil ?: now) } }
+        val ids = active.map { it.id } + routers.map { it.first }
+        val next = synchronized(this) { ids.minOf { maxOf(boxes[it]?.due ?: now, boxes[it]?.downUntil ?: now) } }
         return (next - now).coerceIn(500L, 30_000L)
     }
 
@@ -575,5 +589,6 @@ class TrafficSampler(private val fritzFor: (String) -> Fritz) {
     companion object {
         const val TRAFFIC_MAX = 5000
         const val RETRY_AFTER = 60_000L
+        const val MOBILE_CHECK = 10           // secondi: controllo dei contatori già letti dal riepilogo dei router 4G/5G
     }
 }

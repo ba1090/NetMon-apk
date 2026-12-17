@@ -48,7 +48,9 @@ class ProbeEngine(private val ctx: Context) {
     private val buffer = ReportBuffer(ctx.filesDir)
     private val client = ServerClient(storage.instanceId(), SystemInfo.hostName())
     private val fritzes = java.util.concurrent.ConcurrentHashMap<String, Fritz>()   // id -> connessione e cache
-    private val sampler = TrafficSampler(::fritzFor)
+    private val mobiles = MobileRouters()                                             // router 4G/5G ZTE e TP-Link
+    private val sampler = TrafficSampler(::fritzFor, mobiles::active)
+    private val mobileJobs = HashMap<String, Deferred<JSONObject?>>()               // tipo -> riepilogo in corso
     private val fritzJobs = HashMap<String, Deferred<JSONObject>>()                 // id -> riepilogo in corso
     private var speedReq: String? = null              // speedtest chiesto dalla pagina, in attesa
     private val speedDone = LinkedHashSet<String>()   // già misurati (il server smette di chiederli dopo l'ack)
@@ -103,6 +105,19 @@ class ProbeEngine(private val ctx: Context) {
             fritzJobs[box.id] = job
             box to job
         }
+        // router 4G/5G ZTE e TP-Link, ognuno per conto suo (come i FRITZ!Box)
+        val mobile = MobileRouters.KINDS.keys.filter { cfg.mobile(it) != null }.map { kind ->
+            val job = mobileJobs[kind]?.takeIf { it.isActive }
+                ?: scope.async(Dispatchers.IO) {
+                    // un errore non previsto non deve fermare la sonda (async lo passerebbe al ciclo)
+                    try { mobiles.summary(cfg, kind) } catch (e: RuntimeException) {
+                        JSONObject().put("ok", false).put("error", (e.message ?: e.javaClass.simpleName).take(200))
+                    }
+                }
+            mobileJobs[kind] = job
+            kind to job
+        }
+        mobileJobs.keys.retainAll(mobile.map { it.first }.toSet())
         val results = Pinger.pingAll(cfg.devices, cfg.pingCount, cfg.pingTimeout, cfg.pingParallel, cycle)
         // speedtest chiesto dalla pagina: alla fine del ciclo dei ping, risultato con questo report
         val speed = speedReq?.let { id ->
@@ -150,6 +165,12 @@ class ProbeEngine(private val ctx: Context) {
             else others.put(JSONObject(s.toString()).put("id", box.id).put("name", box.name).put("role", box.role))
         }
         if (others.length() > 0) payload.put("fritz_boxes", others)    // gli altri FRITZ!Box
+        for ((kind, job) in mobile) {
+            val wait = minOf(20_000L, maxOf(100L, deadline - SystemClock.elapsedRealtime()))
+            val done = withTimeoutOrNull(wait) { job.await() ?: JSONObject.NULL }
+            val s = done ?: JSONObject().put("ok", false).put("error", "il ${MobileRouters.KINDS[kind]} non ha risposto in tempo")
+            if (s != JSONObject.NULL) payload.put(kind, s)   // router 4G/5G (un server vecchio lo ignora)
+        }
         if (speed != null) payload.put("speedtest", speed)
         if (scan != null) payload.put("scan", scan)
         val traffic = sampler.take()

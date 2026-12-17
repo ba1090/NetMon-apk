@@ -29,6 +29,9 @@ data class FritzBox(val id: String, val name: String, val host: String, val user
     }
 }
 
+/** Accesso a un router 4G/5G (ZTE o TP-Link): solo locale, mai inviato al server. */
+data class RouterLogin(val host: String, val user: String, val password: String)
+
 /**
  * Configurazione della sonda: la stessa di config.yaml della sonda Python (NetMonLight/probe).
  * server_url, token e probe_name restano locali; gli altri campi (SHARED) si scambiano con il server
@@ -61,7 +64,23 @@ data class ProbeConfig(
     val fritzPassword: String = "",
     val fritzMore: List<FritzBox> = emptyList(),     // altri FRITZ!Box (solo locali, come i campi fritz_*)
     val routerPoll: Map<String, Int> = emptyMap(),   // secondi di lettura del traffico per router (dal server)
+    // router 4G/5G ZTE (MC7010 e simili) e TP-Link (Archer NX200-Outdoor e simili): solo locali
+    val zteEnabled: Boolean = false,
+    val zteHost: String = "192.168.0.1",
+    val zteUser: String = "",                        // vuoto: senza utente e con «admin»
+    val ztePassword: String = "",
+    val tplinkEnabled: Boolean = false,
+    val tplinkHost: String = "192.168.254.1",
+    val tplinkUser: String = "",                     // vuoto: l'utente che chiede la pagina del router (di solito «user»)
+    val tplinkPassword: String = "",
 ) {
+    /** Router 4G/5G «zte» o «tplink» da leggere, null se spento o con un indirizzo non valido. */
+    fun mobile(kind: String): RouterLogin? = when (kind) {
+        "zte" -> RouterLogin(zteHost, zteUser, ztePassword).takeIf { zteEnabled }
+        "tplink" -> RouterLogin(tplinkHost, tplinkUser, tplinkPassword).takeIf { tplinkEnabled }
+        else -> null
+    }?.takeIf { validHost(it.host) }
+
     /** FRITZ!Box da leggere: il principale per primo (id «main»), poi gli altri fino a fritz_max. */
     fun fritzBoxes(): List<FritzBox> {
         val out = ArrayList<FritzBox>()
@@ -74,7 +93,11 @@ data class ProbeConfig(
 
     /** Ogni quanti secondi leggere il traffico: il principale traffic_interval, gli altri il loro valore
      *  (se manca, quello del principale). 0 = spento. */
-    fun routerEvery(id: String): Int = if (id == "main") trafficInterval else routerPoll[id] ?: trafficInterval
+    fun routerEvery(id: String): Int = when (id) {
+        "main" -> trafficInterval
+        in MOBILE -> maxOf(MOBILE_MIN_EVERY, routerPoll[id] ?: MOBILE_MIN_EVERY)   // router 4G/5G: almeno un minuto
+        else -> routerPoll[id] ?: trafficInterval
+    }
 
     /** Pronta per partire: indirizzo valido e token presente. I dispositivi possono arrivare dal server. */
     val ready: Boolean get() = validServerUrl(serverUrl) && token.isNotBlank() && NAME_RE.matches(probeName)
@@ -115,6 +138,14 @@ data class ProbeConfig(
         put("fritz_user", fritzUser)
         put("fritz_password", fritzPassword)
         put("fritz_more", JSONArray(fritzMore.map { it.toJson() }))
+        put("zte_enabled", zteEnabled)
+        put("zte_host", zteHost)
+        put("zte_user", zteUser)
+        put("zte_password", ztePassword)
+        put("tplink_enabled", tplinkEnabled)
+        put("tplink_host", tplinkHost)
+        put("tplink_user", tplinkUser)
+        put("tplink_password", tplinkPassword)
     }
 
     /**
@@ -184,7 +215,7 @@ data class ProbeConfig(
         private val LOCAL_SUFFIXES = listOf(".local", ".lan", ".home", ".home.arpa", ".internal",
             ".localdomain", ".fritz.box")
 
-        private val MOBILE = setOf("zte", "tplink")
+        val MOBILE = setOf("zte", "tplink")
         const val ROUTER_POLL_MAX = 3600
         const val MOBILE_MIN_EVERY = 60
 
@@ -233,6 +264,14 @@ data class ProbeConfig(
                     (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let(FritzBox::fromJson) }
                 } ?: emptyList(),
                 routerPoll = o.optJSONObject("router_poll")?.let { cleanRouterPoll(it) } ?: emptyMap(),
+                zteEnabled = o.optBoolean("zte_enabled", d.zteEnabled),
+                zteHost = o.optString("zte_host", d.zteHost),
+                zteUser = o.optString("zte_user", d.zteUser),
+                ztePassword = o.optString("zte_password", d.ztePassword),
+                tplinkEnabled = o.optBoolean("tplink_enabled", d.tplinkEnabled),
+                tplinkHost = o.optString("tplink_host", d.tplinkHost),
+                tplinkUser = o.optString("tplink_user", d.tplinkUser),
+                tplinkPassword = o.optString("tplink_password", d.tplinkPassword),
             )
         }
 

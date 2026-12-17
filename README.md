@@ -22,13 +22,14 @@ non va cambiato.
 | Altri FRITZ!Box (fino a `fritz_max`, scelto dall'amministratore): ripetitori «solo Wi-Fi» o FRITZ!Box principali di un altro posto, con il loro traffico (`router_poll`) | sì |
 | Controllo di sicurezza di un dispositivo chiesto dalla pagina (veloce, standard, approfondito): porte aperte e domande innocue ai servizi (password, certificato), solo indirizzi della rete di casa | sì |
 | Porte già viste aperte provate quando il ping fallisce (`port_check`): il dispositivo resta acceso | sì |
+| Router 4G/5G ZTE (MC7010, MC801A, MF289…): segnale 4G/5G, operatore, velocità, consumo del mese e soglia del piano, traffico nello storico (id `zte`) | sì (accesso SHA256, `LOGIN_MULTI_USER` o base64; pausa crescente se il router non risponde; nessun nuovo accesso per 5 minuti se qualcuno è nella pagina del router) |
+| Router 4G/5G TP-Link (Archer NX200-Outdoor e simili, pagina cifrata «GDPR»): gli stessi dati, traffico con id `tplink` | sì (firma RSA e AES-128-CBC; entra, legge ed esce; aspetta 5 minuti se qualcuno è nella pagina del router) |
 | Speedtest chiesto dalla pagina: latenza, jitter, download e upload con Cloudflare (4 connessioni, 8 s) | sì; in upload contano solo i blocchi confermati dal server, perché Android non dice quanti byte sono ancora nel buffer |
 
 La sonda si presenta come **gestita da Android** (`system.managed_by`): riavvio, aggiornamenti, reti
 Wi-Fi e watchdog non arrivano dal server, che lo spiega nella pagina della sonda.
 
-Non ancora presenti: router ZTE e TP-Link, cambio dell'indirizzo del server dalla pagina. Il server sa che questa sonda non li ha e non li
-chiede.
+Non ancora presente: cambio dell'indirizzo del server dalla pagina.
 
 ## Uso
 
@@ -41,8 +42,11 @@ chiede.
    *Prova* e poi *Salva*. Nel FRITZ!Box serve un utente con *Impostazioni FRITZ!Box* e, in *Rete
    domestica → Rete → Impostazioni di rete*, *Consenti accesso per applicazioni*. Utente e password
    restano sul telefono: al server va solo il riepilogo.
-5. Accendi l'interruttore *Sonda*. Resta una notifica fissa: la sonda gira con lo schermo spento.
-6. Tocca *Escludi dall'ottimizzazione* e lascia il telefono in carica. Su alcuni telefoni (Xiaomi,
+5. Router 4G/5G ZTE o TP-Link (facoltativo): accendi l'interruttore, scrivi indirizzo e password della
+   pagina web del router (l'utente di solito non serve), premi *Prova* e poi *Salva*. Si legge soltanto:
+   nessuna impostazione del router viene cambiata.
+6. Accendi l'interruttore *Sonda*. Resta una notifica fissa: la sonda gira con lo schermo spento.
+7. Tocca *Escludi dall'ottimizzazione* e lascia il telefono in carica. Su alcuni telefoni (Xiaomi,
    Huawei, Samsung…) va anche permesso l'avvio automatico nelle impostazioni della batteria.
 
 Dopo un riavvio del telefono la sonda riparte da sola, se era accesa.
@@ -82,7 +86,10 @@ poi `./gradlew assembleRelease`.
 | `Speedtest.kt` | speedtest con Cloudflare (come `run_speedtest` di `probe.py`) |
 | `Scanner.kt` | controllo di sicurezza e controllo delle porte (come `run_scan` e `port_check` di `probe.py`) |
 | `Fritz.kt` | riepilogo del FRITZ!Box (come la classe `Fritz` di `probe.py`) e campionatore del traffico |
+| `MobileRouter.kt` | router 4G/5G: sessioni, riepilogo per il report, prova dall'app (come `mobile_router` e `mobile_summary` di `probe.py`) |
+| `Zte.kt` | router ZTE con la pagina «goform» (come `ZteRouter` di `sysops.py`) |
+| `Tplink.kt` | router TP-Link con la pagina cifrata (come `TplinkRouter` di `sysops.py`) |
 | `SystemInfo.kt` | stato del telefono per il campo `system` |
 | `ProbeService.kt` | servizio in primo piano con notifica e wake lock |
 | `BootReceiver.kt` | riaccensione dopo il riavvio del telefono |
-| `MainActivity.kt` | schermata: stato, dispositivi, server |
+| `MainActivity.kt` | schermata: stato, dispositivi, FRITZ!Box, router 4G/5G, server |

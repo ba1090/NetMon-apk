@@ -67,6 +67,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import org.json.JSONObject
 import java.text.DateFormat
 import java.util.Date
 
@@ -126,6 +127,15 @@ private fun Screen() {
             val updated = storage.loadConfig().copy(fritzMore = list)
             storage.saveConfig(updated)
             cfg = updated
+        }
+        for (kind in MobileRouters.KINDS.keys) {
+            MobileCard(kind, cfg) { on, host, user, password ->
+                val cur = storage.loadConfig()
+                val updated = if (kind == "zte") cur.copy(zteEnabled = on, zteHost = host, zteUser = user, ztePassword = password)
+                else cur.copy(tplinkEnabled = on, tplinkHost = host, tplinkUser = user, tplinkPassword = password)
+                storage.saveConfig(updated)
+                cfg = updated
+            }
         }
         ServerCard(cfg) { url, token, name, interval ->
             val cur = storage.loadConfig()
@@ -339,6 +349,77 @@ private fun FritzCard(cfg: ProbeConfig, onSave: (Boolean, String, String, String
                             listOf(model, s.optString("firmware").takeIf { it.isNotEmpty() }?.let { "FRITZ!OS $it" }, net)
                                 .filter { !it.isNullOrEmpty() }.joinToString(" · ") to true
                         } else "Errore: ${s?.optString("error") ?: "nessuna risposta"}" to false
+                        testing = false
+                    }
+                }) { Text("Prova") }
+            }
+        }
+    }
+}
+
+/** Router 4G/5G ZTE o TP-Link: accesso locale e prova del collegamento (come la pagina della sonda Python). */
+@Composable
+private fun MobileCard(kind: String, cfg: ProbeConfig, onSave: (Boolean, String, String, String) -> Unit) {
+    val zte = kind == "zte"
+    val cOn = if (zte) cfg.zteEnabled else cfg.tplinkEnabled
+    val cHost = if (zte) cfg.zteHost else cfg.tplinkHost
+    val cUser = if (zte) cfg.zteUser else cfg.tplinkUser
+    val cPassword = if (zte) cfg.ztePassword else cfg.tplinkPassword
+    var on by remember(cOn) { mutableStateOf(cOn) }
+    var host by remember(cHost) { mutableStateOf(cHost) }
+    var user by remember(cUser) { mutableStateOf(cUser) }
+    var password by remember(cPassword) { mutableStateOf(cPassword) }
+    var msg by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var testing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val name = MobileRouters.KINDS.getValue(kind)
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(if (zte) "Router 4G/5G ZTE" else "Router 4G/5G TP-Link", style = MaterialTheme.typography.titleMedium)
+                    Text(if (zte) "MC7010, MC801A, MF289 e simili: segnale, traffico e consumo del mese"
+                        else "Archer NX200-Outdoor e simili: segnale, traffico e consumo del mese",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(checked = on, onCheckedChange = { on = it })
+            }
+            if (on) {
+                OutlinedTextField(host, { host = it.trim() }, label = { Text("Indirizzo (es. ${if (zte) "192.168.0.1" else "192.168.254.1"})") },
+                    singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(user, { user = it.trim().take(64) },
+                    label = { Text(if (zte) "Utente (facoltativo, es. admin)" else "Utente (facoltativo, di solito «user»)") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(password, { password = it }, label = { Text("Password della pagina del router") }, singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                Text(if (zte) "Si legge soltanto: nessuna impostazione del router viene cambiata. Se qualcuno è nella " +
+                    "pagina web del router la sonda non rientra per 5 minuti. Utente e password restano sul telefono."
+                    else "Il router accetta un accesso alla volta: la sonda entra, legge ed esce subito. Se qualcuno è " +
+                    "nella pagina web del router aspetta 5 minuti. Utente e password restano sul telefono.",
+                    style = MaterialTheme.typography.bodySmall)
+            }
+            msg?.let { (t, ok) -> Text(t, color = if (ok) GREEN else RED, style = MaterialTheme.typography.bodySmall) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = {
+                    msg = if (on && !ProbeConfig.validHost(host)) "Indirizzo del $name non valido" to false
+                    else { onSave(on, host, user, password); "Salvato" to true }
+                }) { Text("Salva") }
+                if (on) OutlinedButton(enabled = !testing && ProbeConfig.validHost(host), onClick = {
+                    testing = true
+                    msg = "Collegamento al $name…" to true
+                    scope.launch {
+                        val r = withContext(Dispatchers.IO) {
+                            runCatching { MobileRouters.test(kind, host, password, user) }
+                                .getOrElse { JSONObject().put("ok", false).put("error", it.message ?: "errore") }
+                        }
+                        msg = if (r.optBoolean("ok")) {
+                            val sig = listOfNotNull(r.opt("rsrp").takeIf { it is Number }?.let { "RSRP $it dBm" },
+                                r.opt("sinr").takeIf { it is Number }?.let { "SINR $it dB" }).joinToString(", ")
+                            listOf(r.optString("network"), r.optString("operator"), sig,
+                                r.optString("firmware").takeIf { it.isNotEmpty() }?.let { "firmware $it" })
+                                .filter { !it.isNullOrEmpty() }.joinToString(" · ").ifEmpty { "Collegato" } to true
+                        } else "Errore: ${r.optString("error")}" to false
                         testing = false
                     }
                 }) { Text("Prova") }

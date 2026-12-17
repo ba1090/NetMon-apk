@@ -195,7 +195,7 @@ class FritzTest {
     @Test
     fun trafficOfSeveralBoxes() {
         val fritzes = HashMap<String, Fritz>()
-        val sampler = TrafficSampler { id -> fritzes.getOrPut(id) { Fritz(clock = { 0L }, port = port) } }
+        val sampler = TrafficSampler({ id -> fritzes.getOrPut(id) { Fritz(clock = { 0L }, port = port) } })
         val c = ProbeConfig(fritzEnabled = true, fritzHost = "127.0.0.1", fritzPassword = "segreta", trafficInterval = 30,
             fritzMore = listOf(FritzBox("b1", "Altro posto", "127.0.0.1", "", "segreta", "main"),
                 FritzBox("b2", "Repeater", "127.0.0.1", "", "segreta", "wifi")))
@@ -211,7 +211,7 @@ class FritzTest {
     @Test
     fun trafficSamples() {
         val fritz = Fritz(clock = { 0L }, port = port)
-        val sampler = TrafficSampler { fritz }
+        val sampler = TrafficSampler({ fritz })
         val box = cfg().fritzBoxes().first()
         sampler.add("main", fritz.addonInfos(box), 30)
         val c2 = fritz.addonInfos(box)
