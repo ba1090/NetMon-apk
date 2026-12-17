@@ -15,6 +15,9 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import android.location.LocationManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -174,6 +177,7 @@ private fun Screen() {
                             if (on) ProbeService.start(ctx) else ProbeService.stop(ctx)
                             enabled = on
                         }
+                        WifiCard()
                         BatteryCard()
                         BatteryHint()
                     }
@@ -281,6 +285,54 @@ private fun StatRow(label: String, value: String, color: Color = pal.ink) {
     Row(Modifier.fillMaxWidth().padding(start = 54.dp)) {
         Text(label, Modifier.width(130.dp), fontSize = 14.sp, color = pal.muted)
         Text(value, Modifier.weight(1f), fontSize = 14.sp, color = color)
+    }
+}
+
+/**
+ * Nome della rete Wi-Fi: Android lo dà solo con il permesso di posizione, e al servizio (a schermo
+ * spento) solo con «Consenti sempre». Il riquadro dice cosa manca e apre la richiesta giusta.
+ */
+@Composable
+private fun WifiCard() {
+    val ctx = LocalContext.current
+    val p = pal
+    fun granted(perm: String) = ContextCompat.checkSelfPermission(ctx, perm) == PackageManager.PERMISSION_GRANTED
+    var tick by remember { mutableStateOf(0) }
+    LifecycleResumeEffect(Unit) { tick++; onPauseOrDispose { } }
+    val fine = remember(tick) { granted(Manifest.permission.ACCESS_FINE_LOCATION) }
+    val always = remember(tick) {
+        Build.VERSION.SDK_INT < 29 || granted(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+    }
+    val locOn = remember(tick) {
+        val lm = ctx.getSystemService(LocationManager::class.java)
+        Build.VERSION.SDK_INT < 28 || lm?.isLocationEnabled != false
+    }
+    val ssid = remember(tick, fine, always, locOn) { SystemInfo.currentSsid(ctx) }
+    val askFine = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { tick++ }
+    val askAlways = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
+    val ok = fine && always && locOn
+    Section("Rete Wi-Fi", SIcons.wifi,
+        hint = "Il server mostra il nome della rete a cui è collegato il telefono. Android lo dà solo alle app " +
+            "con il permesso di posizione: la sonda non legge la posizione e non la invia.",
+        trailing = { Led(if (ok && ssid != null) p.ok else if (ok) p.off else p.warn) }) {
+        StatRow("Rete", ssid ?: if (ok) "non in Wi-Fi" else "nome non disponibile", if (ssid != null) p.ink else p.muted)
+        when {
+            !fine -> OutlinedButton(onClick = {
+                askFine.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+            }) { Text("Consenti la posizione") }
+            !always -> {
+                Hint("Per leggerlo anche a schermo spento scegli «Consenti sempre» nella pagina che si apre.")
+                OutlinedButton(onClick = {
+                    if (Build.VERSION.SDK_INT >= 29) askAlways.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                }) { Text("Consenti sempre") }
+            }
+            !locOn -> {
+                Hint("La posizione del telefono è spenta: Android non dà il nome della rete.")
+                OutlinedButton(onClick = { ctx.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }) {
+                    Text("Attiva la posizione")
+                }
+            }
+        }
     }
 }
 
