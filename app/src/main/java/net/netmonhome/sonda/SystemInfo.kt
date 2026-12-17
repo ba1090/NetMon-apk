@@ -121,6 +121,17 @@ object SystemInfo {
         o.put("battery_plugged", b.plugged ?: JSONObject.NULL)         // ac, usb, wireless, dock; null = a batteria
     }
 
+    /** Nome della rete Wi-Fi, o null se Android non lo dà (permesso di posizione mancante o posizione spenta). */
+    @Suppress("DEPRECATION")
+    fun ssidOf(wi: android.net.wifi.WifiInfo?): String? =
+        wi?.ssid?.removeSurrounding("\"")?.takeIf { it.isNotEmpty() && it != "<unknown ssid>" && it != "0x" }?.take(64)
+
+    /** Nome della rete Wi-Fi in uso, se il telefono è in Wi-Fi e Android lo dà. */
+    fun currentSsid(ctx: Context): String? = runCatching {
+        @Suppress("DEPRECATION")
+        ssidOf((ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager).connectionInfo)
+    }.getOrNull()
+
     private fun network(ctx: Context, o: JSONObject) {
         val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val net = cm.activeNetwork ?: return
@@ -149,7 +160,8 @@ object SystemInfo {
                 if (wi.rssi in -126..-1) o.put("signal_dbm", wi.rssi)
                 if (wi.frequency > 0) o.put("freq_mhz", wi.frequency)
                 if (wi.linkSpeed > 0) o.put("bitrate_mbit", wi.linkSpeed.toDouble())
-                // Il nome della rete (SSID) richiede il permesso di posizione: non si chiede
+                // nome della rete: solo con il permesso di posizione (a schermo spento «Consenti sempre»)
+                ssidOf(wi)?.let { o.put("ssid", it) }
             }
         }
     }

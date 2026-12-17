@@ -118,6 +118,7 @@ object SIcons {
         "M10 2v4M14 2v4M10 18v4M14 18v4M2 10h4M2 14h4M18 10h4M18 14h4")
     val battery = lineIcon("batteria", rect(3f, 7f, 16f, 10f, 2f), "M22 11v2M7 10v4M11 10v4")
     val menu = lineIcon("menu", "M4 7h16M4 12h16M4 17h16")
+    val wifi = lineIcon("wifi", "M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01")
 }
 
 /** Logo di NetMon (LOGO_SVG della pagina della sonda). */
