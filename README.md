@@ -105,6 +105,21 @@ poi `./gradlew assembleRelease`.
 
 ## Versione
 
-L'app ha la stessa versione del server NetMonLight: è nel file `VERSION` (es. `1.2.20261217.121000`) e la sonda
+L'app ha la stessa versione del server NetMonLight: è nel file `VERSION` (es. `1.2.20261217.150600`) e la sonda
 la manda al server in `system.version`. Quando esce una versione nuova del server, copia il suo `VERSION` qui.
 Il `versionCode` per Android viene da data e ora della versione, così ogni versione nuova si installa come aggiornamento.
+
+## Aggiornamento automatico
+
+Acceso di serie (Stato › Aggiornamenti). Una volta al giorno il servizio della sonda legge l'ultima release
+di GitHub (`releases/latest`, la stessa del link fisso). Se è più nuova scarica `netmon-sonda.apk` e
+controlla dimensione, impronta SHA-256 data da GitHub, nome del pacchetto, versione e chiave di firma. Poi
+lo installa con `PackageInstaller`. Il pulsante «Controlla ora» fa lo stesso subito.
+
+- Da Android 12 l'installazione è silenziosa (`USER_ACTION_NOT_REQUIRED`: l'app aggiorna se stessa).
+- Fino ad Android 11, o se il telefono chiede comunque conferma, arriva una notifica: un tocco e Android installa.
+- Serve il permesso «Installa app sconosciute» per NetMon: il riquadro Aggiornamenti ha il pulsante per darlo.
+- Dopo l'aggiornamento Android riavvia l'app e `BootReceiver` riaccende la sonda (`MY_PACKAGE_REPLACED`).
+- Esiti e errori finiscono nel Registro. Un'installazione non riuscita si riprova dopo 6 ore.
+
+Un'app di una versione precedente all'aggiornamento automatico va aggiornata a mano una volta, dal link fisso.
