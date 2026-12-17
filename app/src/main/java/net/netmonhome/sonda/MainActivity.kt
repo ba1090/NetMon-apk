@@ -1,0 +1,271 @@
+package net.netmonhome.sonda
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.text.DateFormat
+import java.util.Date
+
+class MainActivity : ComponentActivity() {
+    private val notifPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        setContent {
+            MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
+                Surface(Modifier.fillMaxSize()) { Screen() }
+            }
+        }
+    }
+}
+
+private val GREEN = Color(0xFF2DA44E)
+private val RED = Color(0xFFCF222E)
+
+@Composable
+private fun Screen() {
+    val ctx = LocalContext.current
+    val storage = remember { Storage(ctx) }
+    val status by ProbeState.status.collectAsStateWithLifecycle()
+    var cfg by remember { mutableStateOf(storage.loadConfig()) }
+    var enabled by remember { mutableStateOf(ProbeService.isEnabled(ctx)) }
+    // la configurazione può cambiare dal server: riletta a ogni ciclo
+    LaunchedEffect(status.lastCycle) { cfg = storage.loadConfig() }
+
+    Column(
+        Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Text("NetMon Sonda", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+
+        StatusCard(status, enabled, cfg.ready) { on ->
+            if (on) ProbeService.start(ctx) else ProbeService.stop(ctx)
+            enabled = on
+        }
+        BatteryHint()
+        DevicesCard(cfg, status) { devices ->
+            val updated = storage.loadConfig().let { it.copy(devices = devices, configRev = it.configRev + 1) }
+            storage.saveConfig(updated)
+            cfg = updated
+        }
+        ServerCard(cfg) { url, token, name, interval ->
+            val cur = storage.loadConfig()
+            val sharedChanged = name != cur.probeName || interval != cur.interval
+            val updated = cur.copy(serverUrl = url, token = token, probeName = name, interval = interval,
+                configRev = if (sharedChanged) cur.configRev + 1 else cur.configRev)
+            storage.saveConfig(updated)
+            cfg = updated
+        }
+        Text("Versione ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.outline)
+    }
+}
+
+@Composable
+private fun StatusCard(s: ProbeStatus, enabled: Boolean, ready: Boolean, onToggle: (Boolean) -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Sonda", style = MaterialTheme.typography.titleMedium)
+                    Text(if (enabled) "Accesa" else "Spenta", style = MaterialTheme.typography.bodyMedium)
+                }
+                Switch(checked = enabled, enabled = ready || enabled, onCheckedChange = onToggle)
+            }
+            if (!ready) Text("Inserisci l'indirizzo del server e il token della sonda per accenderla.",
+                style = MaterialTheme.typography.bodySmall)
+            if (s.lastCycle > 0) {
+                val t = DateFormat.getTimeInstance(DateFormat.MEDIUM).format(Date(s.lastCycle))
+                Text("Ultimo controllo: $t", style = MaterialTheme.typography.bodySmall)
+                val server = when {
+                    s.refused != null -> null
+                    s.error != null -> "Server non raggiungibile: ${s.error}"
+                    else -> "Server: dati inviati" + (s.serverMs?.let { " ($it ms)" } ?: "")
+                }
+                if (server != null) Text(server, style = MaterialTheme.typography.bodySmall,
+                    color = if (s.error != null) RED else MaterialTheme.colorScheme.onSurface)
+                if (s.buffered > 0) Text("${s.buffered} misure in attesa di invio",
+                    style = MaterialTheme.typography.bodySmall)
+            }
+            s.refused?.let {
+                Card(colors = CardDefaults.cardColors(containerColor = RED.copy(alpha = 0.12f))) {
+                    Text("Il server rifiuta i dati: $it", Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+}
+
+@SuppressLint("BatteryLife")
+@Composable
+private fun BatteryHint() {
+    val ctx = LocalContext.current
+    val pm = ctx.getSystemService(PowerManager::class.java)
+    var ignoring by remember { mutableStateOf(pm.isIgnoringBatteryOptimizations(ctx.packageName)) }
+    if (ignoring) return
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Risparmio energetico", style = MaterialTheme.typography.titleMedium)
+            Text("Android può sospendere la sonda quando lo schermo è spento. Escludi l'app dall'ottimizzazione " +
+                "della batteria e lascia il telefono in carica.", style = MaterialTheme.typography.bodySmall)
+            OutlinedButton(onClick = {
+                ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:${ctx.packageName}")))
+                ignoring = true
+            }) { Text("Escludi dall'ottimizzazione") }
+        }
+    }
+}
+
+@Composable
+private fun DevicesCard(cfg: ProbeConfig, s: ProbeStatus, onChange: (LinkedHashMap<String, String>) -> Unit) {
+    var name by remember { mutableStateOf("") }
+    var host by remember { mutableStateOf("") }
+    var err by remember { mutableStateOf<String?>(null) }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Dispositivi (${cfg.devices.size}/${cfg.devicesMax})", style = MaterialTheme.typography.titleMedium)
+            if (cfg.devices.isEmpty()) Text("Nessun dispositivo. Aggiungili qui oppure dalla dashboard: " +
+                "la sonda li riceve dal server.", style = MaterialTheme.typography.bodySmall)
+            for ((n, h) in cfg.devices) {
+                val r = s.results[n]
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(10.dp).background(
+                        when (r?.ok) { true -> GREEN; false -> RED; null -> Color.Gray }, CircleShape))
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(n, style = MaterialTheme.typography.bodyLarge)
+                        Text(h + (r?.rtt?.let { " · $it ms" } ?: ""), style = MaterialTheme.typography.bodySmall)
+                    }
+                    IconButton(onClick = { onChange(LinkedHashMap(cfg.devices).apply { remove(n) }) }) {
+                        Icon(Icons.Filled.Delete, contentDescription = "Togli $n")
+                    }
+                }
+            }
+            HorizontalDivider()
+            OutlinedTextField(name, { name = it }, label = { Text("Nome (es. router)") }, singleLine = true,
+                modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(host, { host = it.trim() }, label = { Text("Indirizzo IP o nome") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth())
+            err?.let { Text(it, color = RED, style = MaterialTheme.typography.bodySmall) }
+            Button(onClick = {
+                err = when {
+                    !ProbeConfig.NAME_RE.matches(name) -> "Nome: lettere, numeri, spazi, . _ - (max 40)"
+                    !ProbeConfig.validHost(host) -> "Indirizzo non valido"
+                    cfg.devices.containsKey(name) -> "Esiste già un dispositivo con questo nome"
+                    cfg.devices.size >= cfg.devicesMax -> "Limite di ${cfg.devicesMax} dispositivi raggiunto"
+                    else -> null
+                }
+                if (err == null) {
+                    onChange(LinkedHashMap(cfg.devices).apply { put(name, host) })
+                    name = ""; host = ""
+                }
+            }) { Text("Aggiungi") }
+        }
+    }
+}
+
+@Composable
+private fun ServerCard(cfg: ProbeConfig, onSave: (String, String, String, Int) -> Unit) {
+    var url by remember(cfg.serverUrl) { mutableStateOf(cfg.serverUrl) }
+    var token by remember(cfg.token) { mutableStateOf(cfg.token) }
+    var name by remember(cfg.probeName) { mutableStateOf(cfg.probeName) }
+    var interval by remember(cfg.interval) { mutableStateOf(cfg.interval.toString()) }
+    var msg by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Server", style = MaterialTheme.typography.titleMedium)
+            OutlinedTextField(url, { url = it.trim() }, label = { Text("Indirizzo dei report") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(token, { token = it.trim() }, label = { Text("Token della sonda") }, singleLine = true,
+                visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+            Text("Dashboard → Impostazioni → Sonde → «Aggiungi una sonda»: copia il token.",
+                style = MaterialTheme.typography.bodySmall)
+            OutlinedTextField(name, { name = it }, label = { Text("Nome della sonda") }, singleLine = true,
+                modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(interval, { interval = it.filter(Char::isDigit) }, label = { Text("Secondi tra due controlli") },
+                singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth())
+            msg?.let { (t, ok) -> Text(t, color = if (ok) GREEN else RED, style = MaterialTheme.typography.bodySmall) }
+            Button(onClick = {
+                val sec = interval.toIntOrNull()
+                msg = when {
+                    !ProbeConfig.validServerUrl(url) ->
+                        "Indirizzo non valido: deve finire con /api/report; https:// (http:// solo nella rete di casa)" to false
+                    token.isEmpty() -> "Manca il token" to false
+                    !ProbeConfig.NAME_RE.matches(name) -> "Nome: lettere, numeri, spazi, . _ - (max 40)" to false
+                    sec == null || sec !in 10..3600 -> "Secondi: da 10 a 3600" to false
+                    else -> null
+                }
+                if (msg == null) {
+                    onSave(url, token, name, sec!!)
+                    msg = "Salvato" to true
+                }
+            }) { Text("Salva") }
+        }
+    }
+}

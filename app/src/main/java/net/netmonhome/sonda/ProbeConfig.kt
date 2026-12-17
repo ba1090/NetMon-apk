@@ -1,0 +1,202 @@
+package net.netmonhome.sonda
+
+import org.json.JSONObject
+import java.net.Inet4Address
+import java.net.Inet6Address
+import java.net.InetAddress
+import java.net.URI
+
+/**
+ * Configurazione della sonda: la stessa di config.yaml della sonda Python (NetMonLight/probe).
+ * server_url, token e probe_name restano locali; gli altri campi (SHARED) si scambiano con il server
+ * e vince la revisione più alta (config_rev).
+ */
+data class ProbeConfig(
+    val serverUrl: String = DEFAULT_SERVER_URL,
+    val token: String = "",
+    val probeName: String = "android",
+    val devices: LinkedHashMap<String, String> = linkedMapOf(),
+    val interval: Int = 60,
+    val pingCount: Int = 2,
+    val pingTimeout: Int = 1,
+    val pingParallel: Int = 2,
+    val failThreshold: Int = 3,
+    val alertMode: String = "fisso",
+    val staleFactor: Double = 1.5,
+    val offlineFactor: Double = 3.0,
+    val staleSeconds: Int = 120,
+    val offlineSeconds: Int = 240,
+    val trafficInterval: Int = 30,
+    val devicesMax: Int = 30,
+    val fritzMax: Int = 4,
+    val configPoll: Int = 60,
+    val configRev: Int = 0,
+) {
+    /** Pronta per partire: indirizzo valido e token presente. I dispositivi possono arrivare dal server. */
+    val ready: Boolean get() = validServerUrl(serverUrl) && token.isNotBlank() && NAME_RE.matches(probeName)
+
+    /** Campi gestibili anche dal server (SHARED in probe.py), nel formato di ProbeConfig del server. */
+    fun sharedJson(): JSONObject = JSONObject().apply {
+        put("devices", JSONObject(devices as Map<*, *>))
+        put("interval", interval)
+        put("ping_count", pingCount)
+        put("ping_timeout", pingTimeout)
+        put("fail_threshold", failThreshold)
+        put("alert_mode", alertMode)
+        put("stale_factor", staleFactor)
+        put("offline_factor", offlineFactor)
+        put("stale_seconds", staleSeconds)
+        put("offline_seconds", offlineSeconds)
+        put("traffic_interval", trafficInterval)
+        put("ping_parallel", pingParallel)
+        put("probe_name", probeName)
+        put("fritz_max", fritzMax)
+        put("devices_max", devicesMax)
+    }
+
+    fun thresholdsJson(): JSONObject = JSONObject().apply {
+        put("fail_threshold", failThreshold)
+        put("stale", staleSeconds.toDouble())
+        put("offline", offlineSeconds.toDouble())
+    }
+
+    fun toJson(): JSONObject = sharedJson().apply {
+        put("server_url", serverUrl)
+        put("token", token)
+        put("config_poll", configPoll)
+        put("config_rev", configRev)
+    }
+
+    /**
+     * Configurazione arrivata dal server, controllata campo per campo come clean_remote() in probe.py:
+     * un campo non valido mantiene il valore attuale, dispositivi non validi = configurazione rifiutata.
+     */
+    fun withRemote(remote: JSONObject, rev: Int): ProbeConfig {
+        val devs = remote.optJSONObject("devices")
+            ?: throw IllegalArgumentException("configurazione remota non valida (dispositivi)")
+        if (devs.length() == 0 || devs.length() > MAX_DEVICES) {
+            throw IllegalArgumentException("configurazione remota non valida (dispositivi)")
+        }
+        val newDevices = linkedMapOf<String, String>()
+        for (name in devs.keys()) {
+            val host = devs.opt(name)
+            if (!NAME_RE.matches(name) || host !is String || !validHost(host)) {
+                throw IllegalArgumentException("configurazione remota non valida (dispositivi)")
+            }
+            newDevices[name] = host
+        }
+        fun int(key: String, lo: Int, hi: Int, cur: Int): Int {
+            val v = remote.opt(key)
+            if (v !is Number || v is Double && v != Math.floor(v)) return cur
+            val d = v.toDouble()
+            return if (d in lo.toDouble()..hi.toDouble()) d.toInt() else cur
+        }
+        fun dbl(key: String, lo: Double, hi: Double, cur: Double): Double {
+            val v = remote.opt(key)
+            if (v !is Number) return cur
+            val d = v.toDouble()
+            return if (d in lo..hi) d else cur
+        }
+        val t = remote.opt("traffic_interval")
+        val traffic = if (t is Int && (t == 0 || t in 2..300)) t else trafficInterval
+        val mode = remote.optString("alert_mode").takeIf { it == "fisso" || it == "proporzionale" } ?: alertMode
+        val name = remote.optString("probe_name").takeIf { NAME_RE.matches(it) } ?: probeName
+        return copy(
+            devices = newDevices,
+            interval = int("interval", 10, 3600, interval),
+            pingCount = int("ping_count", 1, 10, pingCount),
+            pingTimeout = int("ping_timeout", 1, 10, pingTimeout),
+            failThreshold = int("fail_threshold", 1, 20, failThreshold),
+            staleFactor = dbl("stale_factor", 1.0, 20.0, staleFactor),
+            offlineFactor = dbl("offline_factor", 1.0, 20.0, offlineFactor),
+            staleSeconds = int("stale_seconds", 10, 86400, staleSeconds),
+            offlineSeconds = int("offline_seconds", 10, 86400, offlineSeconds),
+            pingParallel = int("ping_parallel", 1, 16, pingParallel),
+            fritzMax = int("fritz_max", 0, 8, fritzMax),
+            devicesMax = int("devices_max", 1, MAX_DEVICES, devicesMax),
+            trafficInterval = traffic,
+            alertMode = mode,
+            probeName = name,
+            configRev = rev,
+        )
+    }
+
+    companion object {
+        const val DEFAULT_SERVER_URL = "https://netmonhome.net/api/report"
+        const val MAX_DEVICES = 200
+
+        /** Come NAME_RE della sonda e del server (\Z: niente a capo finale). */
+        val NAME_RE = Regex("^[A-Za-z0-9][A-Za-z0-9 _.\\-]{0,39}$")
+        private val HOST_RE = Regex("^[A-Za-z0-9][A-Za-z0-9.\\-]{0,252}$")
+        private val IPV4_RE = Regex("^\\d{1,3}(\\.\\d{1,3}){3}$")
+        private val LOCAL_SUFFIXES = listOf(".local", ".lan", ".home", ".home.arpa", ".internal",
+            ".localdomain", ".fritz.box")
+
+        fun fromJson(o: JSONObject): ProbeConfig {
+            val d = ProbeConfig()
+            val devs = linkedMapOf<String, String>()
+            o.optJSONObject("devices")?.let { j -> for (k in j.keys()) devs[k] = j.optString(k) }
+            return ProbeConfig(
+                serverUrl = o.optString("server_url", d.serverUrl),
+                token = o.optString("token", d.token),
+                probeName = o.optString("probe_name", d.probeName),
+                devices = devs,
+                interval = o.optInt("interval", d.interval),
+                pingCount = o.optInt("ping_count", d.pingCount),
+                pingTimeout = o.optInt("ping_timeout", d.pingTimeout),
+                pingParallel = o.optInt("ping_parallel", d.pingParallel),
+                failThreshold = o.optInt("fail_threshold", d.failThreshold),
+                alertMode = o.optString("alert_mode", d.alertMode),
+                staleFactor = o.optDouble("stale_factor", d.staleFactor),
+                offlineFactor = o.optDouble("offline_factor", d.offlineFactor),
+                staleSeconds = o.optInt("stale_seconds", d.staleSeconds),
+                offlineSeconds = o.optInt("offline_seconds", d.offlineSeconds),
+                trafficInterval = o.optInt("traffic_interval", d.trafficInterval),
+                devicesMax = o.optInt("devices_max", d.devicesMax),
+                fritzMax = o.optInt("fritz_max", d.fritzMax),
+                configPoll = o.optInt("config_poll", d.configPoll),
+                configRev = o.optInt("config_rev", d.configRev),
+            )
+        }
+
+        /** IP (senza zona IPv6) o nome: come valid_host() in probe.py. Mai un trattino iniziale. */
+        fun validHost(h: String): Boolean {
+            if (h.isEmpty() || h.contains('%')) return false
+            if (h.contains(':')) return parseIp(h) is Inet6Address
+            if (IPV4_RE.matches(h)) return parseIp(h) is Inet4Address
+            return HOST_RE.matches(h)
+        }
+
+        /** Indirizzo letterale senza risolvere nomi (null se non è un IP). */
+        fun parseIp(h: String): InetAddress? {
+            val ok = if (h.contains(':')) h.all { it.isLetterOrDigit() || it == ':' || it == '.' }
+            else IPV4_RE.matches(h) && h.split('.').all { it.toInt() <= 255 }
+            if (!ok) return null
+            return try { InetAddress.getByName(h) } catch (e: Exception) { null }
+        }
+
+        fun isLocalHost(host: String?): Boolean {
+            val h = (host ?: "").trim('[', ']').lowercase()
+            val ip = parseIp(h)
+            if (ip != null) {
+                if (ip.isLoopbackAddress || ip.isSiteLocalAddress || ip.isLinkLocalAddress) return true
+                // IPv6 privato (fc00::/7), che Java non considera "site local"
+                return ip is Inet6Address && (ip.address[0].toInt() and 0xFE) == 0xFC
+            }
+            return h == "localhost" || LOCAL_SUFFIXES.any { h.endsWith(it) }
+        }
+
+        /** Come valid_server_url() in probe.py: https sempre, http solo verso la rete di casa. */
+        fun validServerUrl(url: String): Boolean {
+            val u = try { URI(url) } catch (e: Exception) { return false }
+            val scheme = u.scheme?.lowercase() ?: return false
+            if (scheme != "http" && scheme != "https") return false
+            if (u.host.isNullOrEmpty() || u.rawQuery != null || u.rawUserInfo != null) return false
+            if (!(u.rawPath ?: "").endsWith("/api/report")) return false
+            return scheme == "https" || isLocalHost(u.host)
+        }
+
+        /** Indirizzo base del server (senza /api/report). */
+        fun baseUrl(serverUrl: String): String = serverUrl.substringBeforeLast("/api/report")
+    }
+}

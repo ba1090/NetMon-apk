@@ -1,0 +1,194 @@
+package net.netmonhome.sonda
+
+import android.content.Context
+import android.os.SystemClock
+import android.util.Log
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import org.json.JSONObject
+
+/** Stato mostrato nella schermata dell'app e nella notifica. */
+data class ProbeStatus(
+    val running: Boolean = false,
+    val lastCycle: Long = 0,                 // ms (ora del telefono)
+    val lastSendOk: Long = 0,
+    val results: Map<String, PingResult> = emptyMap(),
+    val buffered: Int = 0,
+    val error: String? = null,               // ultimo errore di invio
+    val refused: String? = null,             // il server rifiuta i dati (token usato da un altro dispositivo)
+    val serverMs: Long? = null,
+)
+
+object ProbeState {
+    private val _status = MutableStateFlow(ProbeStatus())
+    val status: StateFlow<ProbeStatus> = _status
+    fun update(fn: (ProbeStatus) -> ProbeStatus) = _status.update(fn)
+}
+
+/**
+ * Il ciclo della sonda, come main() in probe.py: ping dei dispositivi, report a /api/report con lo
+ * stato del telefono, configurazione e comandi nella risposta, misure nel buffer se il server non
+ * risponde. Tra un ciclo e l'altro chiede al server se ha una configurazione nuova (config_poll).
+ */
+class ProbeEngine(private val ctx: Context) {
+    private val storage = Storage(ctx)
+    private val buffer = ReportBuffer(ctx.filesDir)
+    private val client = ServerClient(storage.instanceId(), SystemInfo.hostName())
+
+    private var pushConfig = true            // al primo giro la configurazione va comunque al server
+    private var dupError = false
+    private var serverMs: Long? = null
+    private var lastContact = SystemClock.elapsedRealtime()
+
+    suspend fun run() {
+        var cycle = 0
+        ProbeState.update { it.copy(running = true, buffered = buffer.count()) }
+        try {
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val start = SystemClock.elapsedRealtime()
+                var cfg = storage.loadConfig()          // l'app può averla cambiata
+                if (!cfg.ready) {
+                    ProbeState.update { it.copy(error = "Configurazione incompleta: indirizzo del server e token") }
+                    delay(10_000)
+                    continue
+                }
+                cycle++
+                cfg = runCycle(cfg, cycle)
+                waitNext(cfg, start)
+            }
+        } finally {
+            ProbeState.update { it.copy(running = false) }
+        }
+    }
+
+    private suspend fun runCycle(start: ProbeConfig, cycle: Int): ProbeConfig {
+        var cfg = start
+        val results = Pinger.pingAll(cfg.devices, cfg.pingCount, cfg.pingTimeout, cfg.pingParallel, cycle)
+        val measured = JSONObject()
+        for ((name, r) in results) {
+            measured.put(name, JSONObject().apply {
+                put("ok", r.ok)
+                put("host", cfg.devices[name])
+                put("rtt", r.rtt ?: JSONObject.NULL)
+            })
+        }
+        val record = JSONObject().put("ts", System.currentTimeMillis() / 1000.0).put("devices", measured)
+        val payload = JSONObject()
+            .put("probe", cfg.probeName)
+            .put("interval", cfg.interval)
+            .put("thresholds", cfg.thresholdsJson())
+            .put("config_rev", cfg.configRev)
+            .put("devices", measured)
+        // Senza dispositivi (app appena installata) non si manda la configurazione: il server la
+        // rifiuterebbe, e se ne ha una la rimanda lui con la risposta
+        if (pushConfig && cfg.devices.isNotEmpty()) payload.put("config", cfg.sharedJson())
+        runCatching { payload.put("system", SystemInfo.collect(ctx, buffer.count(), serverMs)) }
+
+        var error: String? = null
+        try {
+            if (!dupError) buffer.flush { batch ->
+                client.request("POST", ProbeConfig.baseUrl(cfg.serverUrl) + "/api/backfill", cfg.token,
+                    JSONObject().put("probe", cfg.probeName).put("reports", batch), timeoutSec = 30)
+            }
+            val t0 = SystemClock.elapsedRealtime()
+            val reply = client.request("POST", cfg.serverUrl, cfg.token, payload)
+            serverMs = SystemClock.elapsedRealtime() - t0
+            lastContact = SystemClock.elapsedRealtime()
+            if (dupError) Log.i(TAG, "Il server accetta di nuovo i dati di questa sonda")
+            dupError = false
+            cfg = applyReply(cfg, reply)
+            val serverRev = reply.optInt("config_rev", 0)
+            pushConfig = serverRev < cfg.configRev || !reply.optBoolean("has_config", false)
+        } catch (e: HttpError) {
+            when {
+                e is ProbeMoved -> followMove(cfg, e.url)
+                e.status == 409 -> {
+                    if (!dupError) Log.e(TAG, "Il server rifiuta i dati: ${e.detail.ifEmpty { e.message }}")
+                    dupError = true
+                }
+                else -> Log.e(TAG, "Invio al server fallito: ${e.message}")
+            }
+            error = e.message
+            runCatching { buffer.append(record) }
+        }
+        val refused = if (dupError) error else null
+        ProbeState.update {
+            it.copy(lastCycle = System.currentTimeMillis(), results = results, buffered = buffer.count(),
+                error = error, refused = refused, serverMs = serverMs,
+                lastSendOk = if (error == null) System.currentTimeMillis() else it.lastSendOk)
+        }
+        return cfg
+    }
+
+    /** Configurazione nuova dal server (vince la revisione più alta). I comandi non si eseguono:
+     *  riavvio, aggiornamenti e reti Wi-Fi li gestisce Android (managed_by). */
+    private fun applyReply(cfg: ProbeConfig, reply: JSONObject): ProbeConfig {
+        val serverRev = reply.optInt("config_rev", 0)
+        val remote = reply.optJSONObject("config")
+        if (remote == null || serverRev <= cfg.configRev) return cfg
+        return try {
+            // rileggo: l'utente può aver salvato qualcosa dall'app nel frattempo
+            val current = storage.loadConfig()
+            if (current.configRev > cfg.configRev) return current
+            val merged = current.withRemote(remote, serverRev)
+            storage.saveConfig(merged)
+            Log.i(TAG, "Configurazione aggiornata dal server (rev $serverRev): ${merged.devices.size} dispositivi, " +
+                "ogni ${merged.interval}s")
+            merged
+        } catch (e: IllegalArgumentException) {
+            Log.w(TAG, "Configurazione dal server rifiutata: ${e.message}")
+            cfg
+        }
+    }
+
+    private fun followMove(cfg: ProbeConfig, url: String) {
+        if (!ProbeConfig.validServerUrl(url)) {
+            Log.e(TAG, "Indirizzo di spostamento non valido ricevuto dal server: ${url.take(200)}")
+            return
+        }
+        if (url == cfg.serverUrl) return
+        storage.saveConfig(storage.loadConfig().copy(serverUrl = url))
+        Log.w(TAG, "Il server ha spostato questa sonda: ora scrive a $url")
+    }
+
+    /** Attesa fino al prossimo ciclo; il server si interroga a parte solo dopo config_poll secondi
+     *  senza scambi riusciti (con ciclo di 60 s e config_poll 60, mai). */
+    private suspend fun waitNext(start0: ProbeConfig, startedAt: Long) {
+        var cfg = start0
+        val deadline = startedAt + cfg.interval * 1000L
+        while (true) {
+            val now = SystemClock.elapsedRealtime()
+            val left = deadline - now
+            if (left <= 0) return
+            val poll = cfg.configPoll * 1000L
+            val due = if (poll > 0) lastContact + poll - now else left
+            delay(maxOf(500L, minOf(left, due)))
+            val after = SystemClock.elapsedRealtime()
+            if (poll > 0 && after - lastContact >= poll && deadline - after > 2000) {
+                try {
+                    val reply = client.request("GET", ProbeConfig.baseUrl(cfg.serverUrl) + "/api/probe-config",
+                        cfg.token, params = mapOf("probe" to cfg.probeName, "rev" to cfg.configRev.toString()),
+                        timeoutSec = 10)
+                    lastContact = SystemClock.elapsedRealtime()
+                    val updated = applyReply(cfg, reply)
+                    if (updated !== cfg) return            // riparte subito con la nuova configurazione
+                    cfg = updated
+                } catch (e: HttpError) {
+                    lastContact = SystemClock.elapsedRealtime()   // riprova al giro successivo
+                    if (e is ProbeMoved) { followMove(cfg, e.url); return }
+                    if (e.status != 409) Log.e(TAG, "Controllo configurazione fallito: ${e.message}")
+                }
+            }
+        }
+    }
+
+    companion object {
+        const val TAG = "NetMonSonda"
+    }
+}
+
