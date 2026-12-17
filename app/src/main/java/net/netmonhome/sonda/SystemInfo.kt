@@ -29,7 +29,7 @@ object SystemInfo {
 
     fun collect(ctx: Context, buffered: Int, serverMs: Long?): JSONObject {
         val o = JSONObject()
-        o.put("version", "android-${BuildConfig.VERSION_NAME}")
+        o.put("version", BuildConfig.VERSION_NAME)
         o.put("model", "${Build.MANUFACTURER} ${Build.MODEL}".trim())
         o.put("os", "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
         o.put("kernel", System.getProperty("os.version") ?: JSONObject.NULL)

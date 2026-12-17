@@ -14,8 +14,13 @@ android {
         applicationId = "net.netmonhome.sonda"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        // stessa versione del server NetMonLight (file VERSION, es. 1.2.20261216.232041): il codice per
+        // Android viene da data e ora, così ogni versione nuova è un aggiornamento
+        val ver = rootProject.file("VERSION").readText().trim()
+        val parts = ver.split(".")
+        require(parts.size == 4 && parts[2].length == 8 && parts[3].length == 6) { "VERSION non valido: $ver" }
+        versionName = ver
+        versionCode = (parts[2].toInt() - 20_000_000) * 100 + parts[3].take(2).toInt()
     }
 
     // Chiave debug fissa nel repository: senza, ogni macchina (e ogni run della CI) firma con una chiave

@@ -1,12 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- logo di NetMon (LOGO_SVG della pagina della sonda): esagono di nodi con la casa al centro -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <!-- antenna con onde: la sonda -->
-    <path android:fillColor="#FFFFFF" android:pathData="M51,50h6v26h-6z" />
-    <path android:fillColor="#FFFFFF" android:pathData="M54,44m-6,0a6,6 0,1 1,12 0a6,6 0,1 1,-12 0" />
-    <path android:strokeColor="#FFFFFF" android:strokeWidth="4" android:fillColor="#00000000"
-        android:strokeLineCap="round" android:pathData="M42,32a17,17 0,0 0,0 24M66,32a17,17 0,0 1,0 24" />
-    <path android:strokeColor="#FFFFFF" android:strokeWidth="4" android:fillColor="#00000000"
-        android:strokeLineCap="round" android:pathData="M34,25a28,28 0,0 0,0 38M74,25a28,28 0,0 1,0 38" />
+    <group android:scaleX="1.15" android:scaleY="1.15" android:translateX="17.2" android:translateY="17.2">
+        <path android:strokeColor="#FFFFFF" android:strokeAlpha="0.45" android:strokeWidth="1.8"
+            android:strokeLineJoin="round" android:fillColor="#00000000"
+            android:pathData="M32,12 L49.32,22 L49.32,42 L32,52 L14.68,42 L14.68,22Z" />
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="1.8" android:strokeLineCap="round"
+            android:fillColor="#00000000"
+            android:pathData="M32,32L32,12M32,32L49.32,22M32,32L49.32,42M32,32L32,52M32,32L14.68,42M32,32L14.68,22" />
+        <path android:fillColor="#FFFFFF"
+            android:pathData="M28,12a4,4 0,1 0,8 0a4,4 0,1 0,-8 0M45.32,22a4,4 0,1 0,8 0a4,4 0,1 0,-8 0M45.32,42a4,4 0,1 0,8 0a4,4 0,1 0,-8 0M28,52a4,4 0,1 0,8 0a4,4 0,1 0,-8 0M10.68,42a4,4 0,1 0,8 0a4,4 0,1 0,-8 0M10.68,22a4,4 0,1 0,8 0a4,4 0,1 0,-8 0" />
+        <path android:fillColor="#174A72" android:pathData="M23,32a9,9 0,1 0,18 0a9,9 0,1 0,-18 0" />
+        <path android:fillColor="#7FB8E0" android:strokeColor="#7FB8E0" android:strokeWidth="1.5"
+            android:strokeLineJoin="round"
+            android:pathData="M32,24.5 L24,31.5 L26.6,31.5 L26.6,39 L37.4,39 L37.4,31.5 L40,31.5Z" />
+    </group>
 </vector>

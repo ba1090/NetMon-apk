@@ -96,4 +96,11 @@ poi `./gradlew assembleRelease`.
 | `SystemInfo.kt` | stato del telefono per il campo `system` |
 | `ProbeService.kt` | servizio in primo piano con notifica e wake lock |
 | `BootReceiver.kt` | riaccensione dopo il riavvio del telefono |
-| `MainActivity.kt` | schermata: stato, dispositivi, FRITZ!Box, router 4G/5G, server |
+| `MainActivity.kt` | schermata con menu laterale, una sezione alla volta: Stato, Server, Router, Dispositivi |
+| `Theme.kt` | tema «Oceano», logo, icone e riquadri come la pagina della sonda (`config_web.py`) |
+
+## Versione
+
+L'app ha la stessa versione del server NetMonLight: è nel file `VERSION` (es. `1.2.20261216.232041`) e la sonda
+la manda al server in `system.version`. Quando esce una versione nuova del server, copia il suo `VERSION` qui.
+Il `versionCode` per Android viene da data e ora della versione, così ogni versione nuova si installa come aggiornamento.
