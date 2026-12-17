@@ -70,6 +70,7 @@ class ProbeEngine(private val ctx: Context) {
     private var serverMs: Long? = null
     private var lastContact = SystemClock.elapsedRealtime()
     private var failing = false                       // per scrivere nel registro solo i cambi di stato
+    private var lastResync = 0L                       // ultimo confronto con la configurazione del server
 
     suspend fun run() = coroutineScope {
         var cycle = 0
@@ -219,6 +220,7 @@ class ProbeEngine(private val ctx: Context) {
             }
             serverChangeRequested(reply.opt("server_change"), cfg)
             cfg = applyReply(cfg, reply)
+            cfg = resync(cfg, reply)
             if (serverChangeAcked(reply.opt("server_change_ack"))) cfg = storage.loadConfig()   // da qui il nuovo
             val serverRev = reply.optInt("config_rev", 0)
             pushConfig = serverRev < cfg.configRev || !reply.optBoolean("has_config", false)
@@ -257,13 +259,55 @@ class ProbeEngine(private val ctx: Context) {
             if (current.configRev > cfg.configRev) return current
             val merged = current.withRemote(remote, serverRev)
             storage.saveConfig(merged)
-            Log.i(TAG, "Configurazione aggiornata dal server (rev $serverRev): ${merged.devices.size} dispositivi, " +
-                "ogni ${merged.interval}s")
+            EventLog.add(ctx, "Configurazione dal server (rev $serverRev): " + changes(current, merged))
             merged
-        } catch (e: IllegalArgumentException) {
-            Log.w(TAG, "Configurazione dal server rifiutata: ${e.message}")
+        } catch (e: Exception) {
+            EventLog.add(ctx, "Configurazione dal server rifiutata (rev $serverRev): ${e.message ?: e.javaClass.simpleName}")
             cfg
         }
+    }
+
+    /**
+     * Ogni 10 minuti confronta i dispositivi con quelli del server alla stessa revisione. Il server
+     * manda la configurazione solo se ha una revisione più alta: se le due copie hanno lo stesso numero
+     * ma dispositivi diversi (salvate insieme dall'app e dalla pagina) nessuno la rimanderebbe più, e la
+     * sonda resterebbe con i nomi vecchi. In quel caso vince il server, come per una revisione nuova.
+     */
+    private fun resync(cfg: ProbeConfig, lastReply: JSONObject): ProbeConfig {
+        val now = SystemClock.elapsedRealtime()
+        if (lastResync != 0L && now - lastResync < RESYNC_MS) return cfg
+        if (cfg.configRev < 1 || lastReply.optInt("config_rev", 0) != cfg.configRev) return cfg
+        lastResync = now
+        return try {
+            val reply = client.request("GET", ProbeConfig.baseUrl(cfg.serverUrl) + "/api/probe-config", cfg.token,
+                params = mapOf("probe" to cfg.probeName, "rev" to (cfg.configRev - 1).toString()), timeoutSec = 10)
+            val remote = reply.optJSONObject("config") ?: return cfg
+            if (reply.optInt("config_rev", 0) != cfg.configRev) return cfg      // cambiata nel frattempo: ci pensa il report
+            val current = storage.loadConfig()
+            if (current.configRev != cfg.configRev) return current
+            val merged = current.withRemote(remote, cfg.configRev)
+            if (merged.devices == current.devices) return current
+            storage.saveConfig(merged)
+            EventLog.add(ctx, "Dispositivi riallineati con il server (rev ${cfg.configRev}): " + changes(current, merged))
+            merged
+        } catch (e: Exception) {
+            Log.w(TAG, "Confronto della configurazione non riuscito: ${e.message}")
+            cfg
+        }
+    }
+
+    /** Riassunto per il registro: dispositivi aggiunti, tolti e cambiati. */
+    private fun changes(a: ProbeConfig, b: ProbeConfig): String {
+        val added = b.devices.keys - a.devices.keys
+        val removed = a.devices.keys - b.devices.keys
+        val moved = b.devices.keys.filter { it in a.devices && a.devices[it] != b.devices[it] }
+        val parts = buildList {
+            if (added.isNotEmpty()) add("aggiunti " + added.joinToString(", "))
+            if (removed.isNotEmpty()) add("tolti " + removed.joinToString(", "))
+            if (moved.isNotEmpty()) add("indirizzo cambiato " + moved.joinToString(", "))
+        }
+        return (if (parts.isEmpty()) "dispositivi uguali" else parts.joinToString("; ")) +
+            " (${b.devices.size} in tutto, ogni ${b.interval} s)"
     }
 
     private fun scanRequested(req: Any?) {
@@ -387,6 +431,7 @@ class ProbeEngine(private val ctx: Context) {
 
     companion object {
         const val TAG = "NetMonSonda"
+        private const val RESYNC_MS = 10 * 60_000L
     }
 }
 
