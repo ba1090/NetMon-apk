@@ -48,8 +48,12 @@ cambio per le sonde gestite (`system.server_change_managed`).
    pagina web del router (l'utente di solito non serve), premi *Prova* e poi *Salva*. Si legge soltanto:
    nessuna impostazione del router viene cambiata.
 6. Accendi l'interruttore *Sonda*. Resta una notifica fissa: la sonda gira con lo schermo spento.
-7. Tocca *Escludi dall'ottimizzazione* e lascia il telefono in carica. Su alcuni telefoni (Xiaomi,
-   Huawei, Samsung…) va anche permesso l'avvio automatico nelle impostazioni della batteria.
+7. Tocca *Escludi dall'ottimizzazione* e lascia il telefono in carica. A batteria e con lo schermo
+   spento Android mette il telefono in Doze e la sonda non misura per qualche minuto alla volta; alla
+   corrente non succede. Se deve restare a batteria, nelle impostazioni dell'app scegli batteria «Senza
+   restrizioni» e spegni i risparmi energetici del produttore (OnePlus, Oppo, Samsung, Xiaomi, Huawei…):
+   la GUIDA del server (C5) li elenca, e https://dontkillmyapp.com li spiega per marca. Il *Registro*
+   segnala le pause con «App ferma per …: telefono in sospensione».
 
 Dopo un riavvio del telefono la sonda riparte da sola, se era accesa.
 
@@ -67,7 +71,7 @@ l'ultima. Questo link porta sempre all'ultima versione, da aprire sul telefono:
 https://github.com/ba1090/NetMon-apk/releases/latest/download/netmon-sonda.apk
 
 È lo stesso link dell'email d'invito e della guida del server. Nella pagina della release lo stesso
-APK c'è anche con la versione nel nome, per esempio `netmon-sonda-1.2.20261217.165148.apk`:
+APK c'è anche con la versione nel nome, per esempio `netmon-sonda-1.2.20261217.200805.apk`:
 https://github.com/ba1090/NetMon-apk/releases/latest
 
 Le pull request pubblicano invece una
@@ -109,7 +113,7 @@ poi `./gradlew assembleRelease`.
 
 ## Versione
 
-L'app ha la stessa versione del server NetMonLight: è nel file `VERSION` (es. `1.2.20261217.165148`) e la sonda
+L'app ha la stessa versione del server NetMonLight: è nel file `VERSION` (es. `1.2.20261217.200805`) e la sonda
 la manda al server in `system.version`. Quando esce una versione nuova del server, copia il suo `VERSION` qui.
 Il `versionCode` per Android viene da data e ora della versione, così ogni versione nuova si installa come aggiornamento.
 
