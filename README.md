@@ -61,9 +61,13 @@ Serve JDK 17+ e l'Android SDK (piattaforma 35).
 ./gradlew testDebugUnitTest assembleDebug
 ```
 
-L'APK è in `app/build/outputs/apk/debug/app-debug.apk`. GitHub Actions lo compila a ogni push
-(artefatto `netmon-sonda-debug`) e pubblica l'ultima build nella pre-release `debug`, con un link
-fisso da aprire sul telefono:
+L'APK è in `app/build/outputs/apk/debug/app-debug.apk`. A ogni push su `main` GitHub Actions lo
+compila e lo pubblica nella release della versione (`v` più il contenuto di `VERSION`), che diventa
+l'ultima. Questo link porta sempre all'ultima versione, da aprire sul telefono:
+https://github.com/ba1090/NetMon-apk/releases/latest/download/netmon-sonda.apk
+
+È lo stesso link dell'email d'invito e della guida del server. Le pull request pubblicano invece una
+build di prova nella pre-release `debug`:
 https://github.com/ba1090/NetMon-apk/releases/download/debug/netmon-sonda-debug.apk
 
 Per una release firmata crea `keystore.properties` nella cartella principale (non va nel repository):
@@ -101,6 +105,6 @@ poi `./gradlew assembleRelease`.
 
 ## Versione
 
-L'app ha la stessa versione del server NetMonLight: è nel file `VERSION` (es. `1.2.20261217.120500`) e la sonda
+L'app ha la stessa versione del server NetMonLight: è nel file `VERSION` (es. `1.2.20261217.121000`) e la sonda
 la manda al server in `system.version`. Quando esce una versione nuova del server, copia il suo `VERSION` qui.
 Il `versionCode` per Android viene da data e ora della versione, così ogni versione nuova si installa come aggiornamento.
