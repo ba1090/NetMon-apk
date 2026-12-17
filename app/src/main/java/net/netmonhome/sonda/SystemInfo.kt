@@ -76,6 +76,8 @@ object SystemInfo {
         /** Testo per l'app, es. «In carica (USB)» o «Scollegato dalla corrente». */
         fun describe(): String {
             val src = when (plugged) { "ac" -> "rete elettrica"; "usb" -> "USB"; "wireless" -> "wireless"; "dock" -> "base"; else -> null }
+            // senza alimentazione conta solo quella: alcuni telefoni staccati dicono «not_charging» invece di «discharging»
+            if (src == null && status != "full") return "Si scarica: scollegato dalla corrente"
             return when (status) {
                 "charging" -> "In carica" + (src?.let { " ($it)" } ?: "")
                 "full" -> "Carica completa" + (src?.let { ", alla corrente ($it)" } ?: "")
