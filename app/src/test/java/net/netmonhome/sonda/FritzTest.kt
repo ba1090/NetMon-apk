@@ -18,6 +18,7 @@ class FritzTest {
     private var port = 0
     private val calls = mutableListOf<String>()
     private var rxBytes = 1_000_000L
+    private var lanRx = 0L
 
     private fun res(name: String) = javaClass.getResource("/fritz/$name")!!.readBytes()
 
@@ -87,6 +88,10 @@ class FritzTest {
                     "WLANConfiguration2#GetInfo" -> mapOf("NewEnable" to 1, "NewSSID" to "Ospiti", "NewChannel" to 6)
                     "WLANConfiguration1#GetTotalAssociations" -> mapOf("NewTotalAssociations" to 4)
                     "WLANConfiguration2#GetTotalAssociations" -> mapOf("NewTotalAssociations" to 1)
+                    "LANEthernetInterfaceConfig1#GetStatistics" -> {
+                        lanRx += 1_250_000
+                        mapOf("NewBytesReceived" to lanRx, "NewBytesSent" to 250_000)
+                    }
                     else -> return send(500, ("<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\">" +
                         "<s:Body><s:Fault><detail><UPnPError><errorCode>401</errorCode>" +
                         "<errorDescription>Invalid Action</errorDescription></UPnPError></detail></s:Fault>" +
@@ -154,18 +159,69 @@ class FritzTest {
     }
 
     @Test
+    fun wifiOnlySummary() {
+        var now = 0L
+        val fritz = Fritz(clock = { now }, port = port)
+        val box = FritzBox("ab12", "Repeater", "127.0.0.1", "", "segreta", "wifi")
+        val s1 = fritz.summary(box)
+        assertTrue(s1.toString(), s1.getBoolean("ok"))
+        assertEquals(2, s1.getJSONArray("wlans").length())
+        assertFalse(s1.has("external_ip"))                        // Internet lo conosce il principale
+        assertFalse(s1.has("lan_rx_rate"))                        // primo giro: nessuna media
+        now += 10_000
+        val s2 = fritz.summary(box)
+        assertEquals(1_000_000L, s2.getLong("lan_rx_rate"))       // 1,25 MB in 10 s = 1 Mbit/s
+        assertEquals(10.0, s2.getDouble("lan_dt"), 0.0)
+        assertFalse(calls.any { it.startsWith("WANIPConn1") })
+    }
+
+    @Test
+    fun boxesAndRouterPoll() {
+        val more = (1..6).map { FritzBox("b$it", "R$it", "10.0.0.$it", role = if (it == 1) "main" else "wifi") }
+        val c = ProbeConfig(fritzEnabled = true, fritzHost = "192.168.178.1", fritzMore = more, fritzMax = 2,
+            trafficInterval = 30, routerPoll = mapOf("b1" to 0))
+        assertEquals(listOf("main", "b1", "b2"), c.fritzBoxes().map { it.id })
+        assertEquals(30, c.routerEvery("main"))
+        assertEquals(0, c.routerEvery("b1"))
+        assertEquals(30, c.routerEvery("b2"))
+        val rp = ProbeConfig.cleanRouterPoll(JSONObject("""{"main":5,"ab":1,"cd":120,"zte":10,"EF":30,"gh":0}"""))
+        assertEquals(mapOf("cd" to 120, "zte" to 60, "gh" to 0), rp)
+        val back = ProbeConfig.fromJson(JSONObject(c.toJson().toString()))
+        assertEquals(c.fritzMore, back.fritzMore)
+        assertEquals(c.routerPoll, back.routerPoll)
+        assertFalse(c.sharedJson().toString().contains("10.0.0."))   // gli altri FRITZ!Box non vanno al server
+    }
+
+    @Test
+    fun trafficOfSeveralBoxes() {
+        val fritzes = HashMap<String, Fritz>()
+        val sampler = TrafficSampler { id -> fritzes.getOrPut(id) { Fritz(clock = { 0L }, port = port) } }
+        val c = ProbeConfig(fritzEnabled = true, fritzHost = "127.0.0.1", fritzPassword = "segreta", trafficInterval = 30,
+            fritzMore = listOf(FritzBox("b1", "Altro posto", "127.0.0.1", "", "segreta", "main"),
+                FritzBox("b2", "Repeater", "127.0.0.1", "", "segreta", "wifi")))
+        val wait = sampler.step(c, now = 1_000_000)
+        assertEquals(30_000L, wait)
+        val t = sampler.take()
+        assertEquals(setOf("main", "b1"), t.keys)                 // il ripetitore non ha traffico Internet
+        assertTrue(sampler.take().isEmpty())
+        sampler.step(c, now = 1_010_000)                          // non ancora il suo turno
+        assertTrue(sampler.take().isEmpty())
+    }
+
+    @Test
     fun trafficSamples() {
         val fritz = Fritz(clock = { 0L }, port = port)
-        val sampler = TrafficSampler(fritz)
-        sampler.add(fritz.addonInfos(cfg()), 30)
-        val c2 = fritz.addonInfos(cfg())
-        sampler.add(c2.copy(ts = c2.ts + 10), 30)
-        val t = sampler.take()!!
+        val sampler = TrafficSampler { fritz }
+        val box = cfg().fritzBoxes().first()
+        sampler.add("main", fritz.addonInfos(box), 30)
+        val c2 = fritz.addonInfos(box)
+        sampler.add("main", c2.copy(ts = c2.ts + 10), 30)
+        val t = sampler.take()["main"]!!
         assertEquals(2, t.length())
         assertEquals(400_000L, t.getJSONArray(0).getLong(2))         // primo: velocità istantanea
         assertEquals(30.0, t.getJSONArray(0).getDouble(3), 0.0)
         assertEquals(4_000_000.0, t.getJSONArray(1).getDouble(2), 40_000.0)   // 5 MB in ~10 s = 4 Mbit/s
-        assertNull(sampler.take())
+        assertTrue(sampler.take().isEmpty())
     }
 
     @Test
@@ -199,7 +255,7 @@ class FritzTest {
             "<device><deviceType>urn:dslforum-org:device:InternetGatewayDevice:1</deviceType>" +
             "<modelName>FRITZ!Box 7590</modelName><serviceList>" +
             listOf("DeviceInfo1", "LANConfigSecurity1", "Hosts1", "WANCommonIFC1", "WANIPConn1",
-                "WLANConfiguration1", "WLANConfiguration2").joinToString("") { svc(it) } +
+                "WLANConfiguration1", "WLANConfiguration2", "LANEthernetInterfaceConfig1").joinToString("") { svc(it) } +
             "</serviceList></device></root>"
     }
 }

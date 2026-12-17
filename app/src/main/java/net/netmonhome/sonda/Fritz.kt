@@ -34,13 +34,14 @@ class Fritz(private val clock: () -> Long = { SystemClock.elapsedRealtime() }, p
     private var extIp: String? = null; private var extIpAt: Long? = null
     private var lastUptime: Long? = null; private var lastConnected: Boolean? = null
     private var meshAt: Long? = null; private var fiberAt: Long? = null
+    private var lanPrev: Triple<Long, Long, Long>? = null      // ultimi contatori della porta LAN (ripetitore)
     private val names = HashMap<String, String>()
 
     private fun reset() {
         static = null; staticAt = null; wlanServices = null; wlanInfo = emptyMap(); wlanAt = null; wlans = null
         hosts = null; hostsAt = null; hostList = null; guests = null; guestsCount = null; guestsAt = 0
         addon = null; addonAt = null; extIp = null; extIpAt = null; lastUptime = null; lastConnected = null
-        meshAt = null; fiberAt = null; names.clear()
+        meshAt = null; fiberAt = null; lanPrev = null; names.clear()
     }
 
     /** Dopo REBUILD_AFTER errori di fila si rilegge anche la descrizione dei servizi. */
@@ -49,8 +50,8 @@ class Fritz(private val clock: () -> Long = { SystemClock.elapsedRealtime() }, p
         if (fails >= REBUILD_AFTER) { tr = null; fails = 0 }
     }
 
-    private fun connection(cfg: ProbeConfig): Tr064 = synchronized(lock) {
-        val k = Triple(cfg.fritzHost, cfg.fritzUser, cfg.fritzPassword)
+    private fun connection(box: FritzBox): Tr064 = synchronized(lock) {
+        val k = Triple(box.host, box.user, box.password)
         val cur = tr
         if (cur != null && key == k) return cur
         val t = Tr064(k.first, k.second, k.third, port = port)
@@ -69,8 +70,8 @@ class Fritz(private val clock: () -> Long = { SystemClock.elapsedRealtime() }, p
 
     data class Counters(val ts: Double, val sent: Long?, val recv: Long?, val rateUp: Long?, val rateDown: Long?)
 
-    fun addonInfos(cfg: ProbeConfig): Counters = synchronized(lock) {
-        val t = connection(cfg)
+    fun addonInfos(box: FritzBox): Counters = synchronized(lock) {
+        val t = connection(box)
         val info = t.call("WANCommonIFC1", "GetAddonInfos")
         var sent = info["NewX_AVM_DE_TotalBytesSent64"]?.toLongOrNull()
         var recv = info["NewX_AVM_DE_TotalBytesReceived64"]?.toLongOrNull()
@@ -85,21 +86,65 @@ class Fritz(private val clock: () -> Long = { SystemClock.elapsedRealtime() }, p
 
     // ---- riepilogo allegato a ogni report
 
-    fun summary(cfg: ProbeConfig): JSONObject? {
-        if (!cfg.fritzEnabled || cfg.fritzHost.isEmpty()) return null
+    /** Riepilogo del FRITZ!Box principale della configurazione (null se spento). */
+    fun summary(cfg: ProbeConfig): JSONObject? = cfg.fritzBoxes().firstOrNull { it.id == "main" }?.let { summary(it) }
+
+    fun summary(box: FritzBox): JSONObject {
         return try {
-            val d = buildSummary(cfg)
+            val d = if (box.role == "wifi") buildWifiSummary(box) else buildSummary(box)
             fails = 0
             d
         } catch (e: Exception) {
             failed()
-            Log.e(TAG, "FRITZ!Box ${cfg.fritzHost} non raggiungibile: ${e.message}")
+            Log.e(TAG, "FRITZ!Box ${box.host} non raggiungibile: ${e.message}")
             JSONObject().put("ok", false).put("error", (e.message ?: e.javaClass.simpleName).take(200))
         }
     }
 
-    private fun buildSummary(cfg: ProbeConfig): JSONObject {
-        val t = connection(cfg)
+    /** FRITZ!Box «solo Wi-Fi» (ripetitore o secondo FRITZ nella stessa casa): contano i client delle sue
+     *  reti; Internet, traffico, ospiti e dispositivi li conosce il principale. */
+    private fun buildWifiSummary(box: FritzBox): JSONObject {
+        val t = connection(box)
+        val mono = clock()
+        val wl = readWlans(t, mono)                      // prima chiamata di rete: se non risponde, ci si ferma qui
+        if (staticAt == null || mono - staticAt!! > SLOW_EVERY) {
+            val dev = soft(emptyMap()) { call(t, "DeviceInfo1", "GetInfo") }
+            static = JSONObject()
+                .put("model", t.modelName ?: dev["NewModelName"] ?: JSONObject.NULL)
+                .put("firmware", t.systemVersion ?: dev["NewSoftwareVersion"] ?: JSONObject.NULL)
+                .put("device_uptime", dev["NewUpTime"]?.toLongOrNull() ?: JSONObject.NULL)
+            staticAt = mono
+        }
+        val st = static!!
+        val up0 = st.opt("device_uptime")
+        val data = JSONObject().put("ok", true).put("model", st.opt("model")).put("firmware", st.opt("firmware"))
+            .put("wlans", wl)
+            .put("device_uptime", if (up0 is Number) up0.toLong() + (mono - staticAt!!) / 1000 else JSONObject.NULL)
+        soft<JSONObject?>(null) { lanRates(t, mono) }?.let { r -> for (k in r.keys()) data.put(k, r.get(k)) }
+        return data
+    }
+
+    /** Traffico della porta LAN del ripetitore (bit/s, media dall'ultimo riepilogo). */
+    private fun lanRates(t: Tr064, mono: Long): JSONObject? {
+        if ("LANEthernetInterfaceConfig1" !in t.services) return null
+        val st = call(t, "LANEthernetInterfaceConfig1", "GetStatistics")
+        val rx = st["NewBytesReceived"]?.toLongOrNull() ?: return null
+        val tx = st["NewBytesSent"]?.toLongOrNull() ?: return null
+        val prev = lanPrev
+        lanPrev = Triple(mono, rx, tx)
+        if (prev == null || mono - prev.first < 5_000) return null
+        val dt = (mono - prev.first) / 1000.0
+        fun rate(now: Long, before: Long): Any {
+            var d = now - before
+            if (d < 0 && before < (1L shl 32)) d += 1L shl 32       // contatore a 32 bit ripartito da zero
+            return if (d >= 0) (d * 8 / dt).toLong() else JSONObject.NULL
+        }
+        return JSONObject().put("lan_rx_rate", rate(rx, prev.second)).put("lan_tx_rate", rate(tx, prev.third))
+            .put("lan_dt", Math.round(dt * 10) / 10.0)
+    }
+
+    private fun buildSummary(box: FritzBox): JSONObject {
+        val t = connection(box)
         val mono = clock()
         fun late() = clock() - mono > SUMMARY_BUDGET
 
@@ -456,51 +501,63 @@ class Fritz(private val clock: () -> Long = { SystemClock.elapsedRealtime() }, p
 }
 
 /**
- * Traffico Internet del FRITZ!Box ogni traffic_interval secondi, come TrafficSampler in probe.py:
- * campioni [ts, up bit/s, down bit/s, durata s] tenuti fino al report successivo (al massimo 5000).
+ * Traffico Internet dei FRITZ!Box principali, come TrafficSampler in probe.py: ognuno letto con il suo
+ * intervallo (routerEvery), campioni [ts, up bit/s, down bit/s, durata s] tenuti per FRITZ!Box fino al
+ * report successivo (al massimo 5000 ciascuno). I FRITZ «solo Wi-Fi» non hanno traffico Internet.
  */
-class TrafficSampler(private val fritz: Fritz) {
-    private val samples = ArrayDeque<JSONArray>()
-    private var prev: Triple<Double, Long, Long>? = null
-    private var downUntil = 0L
-    private var lastError = 0L
+class TrafficSampler(private val fritzFor: (String) -> Fritz) {
+    private class State(var prev: Triple<Double, Long, Long>? = null, var due: Long = 0, var downUntil: Long = 0,
+                        var lastError: Long = 0, val samples: ArrayDeque<JSONArray> = ArrayDeque())
+    private val boxes = HashMap<String, State>()
 
+    /** Campioni raccolti dall'ultimo report, per id del FRITZ!Box. */
     @Synchronized
-    fun take(): JSONArray? {
-        if (samples.isEmpty()) return null
-        val out = JSONArray(samples.toList())
-        samples.clear()
+    fun take(): Map<String, JSONArray> {
+        val out = LinkedHashMap<String, JSONArray>()
+        for ((id, st) in boxes) if (st.samples.isNotEmpty()) {
+            out[id] = JSONArray(st.samples.toList())
+            st.samples.clear()
+        }
         return out
     }
 
-    @Synchronized
-    fun clear() { samples.clear(); prev = null }
-
-    /** Un campione; restituisce i millisecondi da aspettare prima del prossimo. */
-    fun sample(cfg: ProbeConfig): Long {
-        val every = maxOf(2, cfg.trafficInterval)
-        if (!cfg.fritzEnabled || cfg.fritzHost.isEmpty() || cfg.trafficInterval <= 0) { clear(); return 30_000 }
-        val now = SystemClock.elapsedRealtime()
-        if (now < downUntil) return downUntil - now
-        val c = try {
-            fritz.addonInfos(cfg)
-        } catch (e: Exception) {
-            fritz.failed()
-            synchronized(this) { prev = null }
-            downUntil = now + RETRY_AFTER
-            if (System.currentTimeMillis() - lastError > 300_000) {
-                lastError = System.currentTimeMillis()
-                Log.e("NetMonSonda", "Lettura del traffico dal FRITZ!Box non riuscita: ${e.message}")
+    /** Legge i FRITZ!Box di turno; restituisce i millisecondi da aspettare prima del prossimo giro. */
+    fun step(cfg: ProbeConfig, now: Long = SystemClock.elapsedRealtime()): Long {
+        val active = cfg.fritzBoxes().filter { it.role == "main" && cfg.routerEvery(it.id) > 0 }
+        synchronized(this) { boxes.keys.retainAll(active.map { it.id }.toSet()) }
+        if (active.isEmpty()) return 30_000
+        for (box in active) {
+            val st = synchronized(this) { boxes.getOrPut(box.id) { State() } }
+            val every = maxOf(2, cfg.routerEvery(box.id))
+            if (now >= st.due && now >= st.downUntil) {
+                sample(box, st, every, now)
+                st.due = now + every * 1000L
             }
-            return RETRY_AFTER
         }
-        add(c, every)
-        return every * 1000L
+        val next = synchronized(this) { active.minOf { maxOf(boxes[it.id]?.due ?: now, boxes[it.id]?.downUntil ?: now) } }
+        return (next - now).coerceIn(500L, 30_000L)
+    }
+
+    private fun sample(box: FritzBox, st: State, every: Int, now: Long) {
+        val c = try {
+            fritzFor(box.id).addonInfos(box)
+        } catch (e: Exception) {
+            fritzFor(box.id).failed()
+            synchronized(this) { st.prev = null }
+            st.downUntil = now + RETRY_AFTER
+            if (System.currentTimeMillis() - st.lastError > 300_000) {     // un messaggio ogni 5 minuti al massimo
+                st.lastError = System.currentTimeMillis()
+                Log.e("NetMonSonda", "Lettura del traffico dal FRITZ!Box ${box.name.ifEmpty { box.host }} non riuscita: ${e.message}")
+            }
+            return
+        }
+        add(box.id, c, every)
     }
 
     @Synchronized
-    internal fun add(c: Fritz.Counters, every: Int) {
-        val p = prev
+    internal fun add(id: String, c: Fritz.Counters, every: Int) {
+        val st = boxes.getOrPut(id) { State() }
+        val p = st.prev
         val dt: Double; val up: Double; val down: Double
         if (p != null && c.sent != null && c.recv != null && c.sent >= p.second && c.recv >= p.third && c.ts > p.first) {
             dt = c.ts - p.first                               // media reale dai contatori: coglie i picchi brevi
@@ -509,10 +566,10 @@ class TrafficSampler(private val fritz: Fritz) {
             dt = every.toDouble()                              // primo campione o contatori azzerati
             up = (c.rateUp ?: 0) * 8.0; down = (c.rateDown ?: 0) * 8.0
         }
-        prev = if (c.sent != null && c.recv != null) Triple(c.ts, c.sent, c.recv) else null
-        samples.addLast(JSONArray().put(Math.round(c.ts * 10) / 10.0).put(Math.round(up)).put(Math.round(down))
+        st.prev = if (c.sent != null && c.recv != null) Triple(c.ts, c.sent, c.recv) else null
+        st.samples.addLast(JSONArray().put(Math.round(c.ts * 10) / 10.0).put(Math.round(up)).put(Math.round(down))
             .put(Math.round(dt * 10) / 10.0))
-        while (samples.size > TRAFFIC_MAX) samples.removeFirst()
+        while (st.samples.size > TRAFFIC_MAX) st.samples.removeFirst()
     }
 
     companion object {

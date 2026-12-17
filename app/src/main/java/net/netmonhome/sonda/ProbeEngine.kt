@@ -47,9 +47,9 @@ class ProbeEngine(private val ctx: Context) {
     private val storage = Storage(ctx)
     private val buffer = ReportBuffer(ctx.filesDir)
     private val client = ServerClient(storage.instanceId(), SystemInfo.hostName())
-    private val fritz = Fritz()
-    private val sampler = TrafficSampler(fritz)
-    private var fritzJob: Deferred<JSONObject?>? = null
+    private val fritzes = java.util.concurrent.ConcurrentHashMap<String, Fritz>()   // id -> connessione e cache
+    private val sampler = TrafficSampler(::fritzFor)
+    private val fritzJobs = HashMap<String, Deferred<JSONObject>>()                 // id -> riepilogo in corso
     private var speedReq: String? = null              // speedtest chiesto dalla pagina, in attesa
     private val speedDone = LinkedHashSet<String>()   // già misurati (il server smette di chiederli dopo l'ack)
 
@@ -63,7 +63,7 @@ class ProbeEngine(private val ctx: Context) {
         ProbeState.update { it.copy(running = true, buffered = buffer.count()) }
         // traffico del FRITZ!Box: un campione ogni traffic_interval secondi, separato dai ping
         launch(Dispatchers.IO) {
-            while (true) delay(runCatching { sampler.sample(storage.loadConfig()) }.getOrDefault(30_000L))
+            while (true) delay(runCatching { sampler.step(storage.loadConfig()) }.getOrDefault(30_000L))
         }
         try {
             while (true) {
@@ -86,10 +86,18 @@ class ProbeEngine(private val ctx: Context) {
 
     private suspend fun runCycle(scope: CoroutineScope, start: ProbeConfig, cycle: Int): ProbeConfig {
         var cfg = start
-        // riepilogo del FRITZ!Box in parallelo ai ping (se il precedente è ancora in corso, si aspetta quello)
-        val job = fritzJob?.takeIf { it.isActive }
-            ?: (if (cfg.fritzEnabled && cfg.fritzHost.isNotEmpty()) scope.async(Dispatchers.IO) { fritz.summary(cfg) } else null)
-        fritzJob = job
+        // riepilogo dei FRITZ!Box in parallelo ai ping, ognuno per conto suo: uno lento o spento non fa
+        // aspettare gli altri. Se il riepilogo precedente di un FRITZ è ancora in corso, si aspetta quello.
+        val boxes = cfg.fritzBoxes()
+        val ids = boxes.map { it.id }.toSet()
+        fritzes.keys.retainAll(ids)                         // FRITZ!Box tolti dalla configurazione
+        fritzJobs.keys.retainAll(ids)
+        val jobs = boxes.map { box ->
+            val job = fritzJobs[box.id]?.takeIf { it.isActive }
+                ?: scope.async(Dispatchers.IO) { fritzFor(box.id).summary(box) }
+            fritzJobs[box.id] = job
+            box to job
+        }
         val results = Pinger.pingAll(cfg.devices, cfg.pingCount, cfg.pingTimeout, cfg.pingParallel, cycle)
         // speedtest chiesto dalla pagina: alla fine del ciclo dei ping, risultato con questo report
         val speed = speedReq?.let { id ->
@@ -119,15 +127,26 @@ class ProbeEngine(private val ctx: Context) {
         // Senza dispositivi (app appena installata) non si manda la configurazione: il server la
         // rifiuterebbe, e se ne ha una la rimanda lui con la risposta
         if (pushConfig && cfg.devices.isNotEmpty()) payload.put("config", cfg.sharedJson())
-        if (job != null) {
-            val summary = withTimeoutOrNull(60_000) { job.await() }
+        val others = org.json.JSONArray()
+        val deadline = SystemClock.elapsedRealtime() + 50_000
+        for ((box, job) in jobs) {
+            val s = withTimeoutOrNull(maxOf(100L, deadline - SystemClock.elapsedRealtime())) { job.await() }
                 ?: JSONObject().put("ok", false).put("error", "il FRITZ!Box non ha risposto in tempo")
-            payload.put("fritz", summary)
+            if (box.id == "main") payload.put("fritz", s)
+            else others.put(JSONObject(s.toString()).put("id", box.id).put("name", box.name).put("role", box.role))
         }
+        if (others.length() > 0) payload.put("fritz_boxes", others)    // gli altri FRITZ!Box
         if (speed != null) payload.put("speedtest", speed)
-        sampler.take()?.let { traffic ->
-            payload.put("traffic", traffic)
-            record.put("traffic", traffic)          // se l'invio fallisce finisce nel buffer su disco
+        val traffic = sampler.take()
+        traffic["main"]?.let {
+            payload.put("traffic", it)
+            record.put("traffic", it)                 // se l'invio fallisce finisce nel buffer su disco
+        }
+        val more = traffic.filterKeys { it != "main" }
+        if (more.isNotEmpty()) {                       // traffico degli altri FRITZ principali, per id
+            val m = JSONObject(more as Map<*, *>)
+            payload.put("traffic_more", m)
+            record.put("traffic_more", m)
         }
         runCatching { payload.put("system", SystemInfo.collect(ctx, buffer.count(), serverMs)) }
 
@@ -191,6 +210,8 @@ class ProbeEngine(private val ctx: Context) {
             cfg
         }
     }
+
+    private fun fritzFor(id: String): Fritz = fritzes.getOrPut(id) { Fritz() }
 
     /** Richiesta di speedtest dal server (risposta al report o al controllo della configurazione). */
     private fun speedtestRequested(req: Any?) {

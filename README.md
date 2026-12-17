@@ -19,12 +19,13 @@ non va cambiato.
 | Stato del telefono in `system`: modello, Android, memoria, spazio, batteria, rete, segnale Wi-Fi | sì, con le stesse chiavi |
 | FRITZ!Box principale: Internet, IP pubblico, velocità, reti Wi-Fi e client, ospiti, mappa mesh, dispositivi in rete, fibra | sì (TR-064 riscritto in Kotlin al posto di `fritzconnection`) |
 | Traffico Internet del FRITZ!Box ogni `traffic_interval` secondi, anche nel buffer | sì |
+| Altri FRITZ!Box (fino a `fritz_max`, scelto dall'amministratore): ripetitori «solo Wi-Fi» o FRITZ!Box principali di un altro posto, con il loro traffico (`router_poll`) | sì |
 | Speedtest chiesto dalla pagina: latenza, jitter, download e upload con Cloudflare (4 connessioni, 8 s) | sì; in upload contano solo i blocchi confermati dal server, perché Android non dice quanti byte sono ancora nel buffer |
 
 La sonda si presenta come **gestita da Android** (`system.managed_by`): riavvio, aggiornamenti, reti
 Wi-Fi e watchdog non arrivano dal server, che lo spiega nella pagina della sonda.
 
-Non ancora presenti: altri FRITZ!Box oltre al primo (ripetitori, altri posti), router ZTE e TP-Link, controllo di sicurezza dei dispositivi
+Non ancora presenti: router ZTE e TP-Link, controllo di sicurezza dei dispositivi
 (porte), cambio dell'indirizzo del server dalla pagina. Il server sa che questa sonda non li ha e non li
 chiede.
 

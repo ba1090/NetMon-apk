@@ -122,6 +122,11 @@ private fun Screen() {
             storage.saveConfig(updated)
             cfg = updated
         }
+        MoreFritzCard(cfg) { list ->
+            val updated = storage.loadConfig().copy(fritzMore = list)
+            storage.saveConfig(updated)
+            cfg = updated
+        }
         ServerCard(cfg) { url, token, name, interval ->
             val cur = storage.loadConfig()
             val sharedChanged = name != cur.probeName || interval != cur.interval
@@ -337,6 +342,85 @@ private fun FritzCard(cfg: ProbeConfig, onSave: (Boolean, String, String, String
                         testing = false
                     }
                 }) { Text("Prova") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MoreFritzCard(cfg: ProbeConfig, onChange: (List<FritzBox>) -> Unit) {
+    var name by remember { mutableStateOf("") }
+    var host by remember { mutableStateOf("") }
+    var user by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var wifiOnly by remember { mutableStateOf(true) }
+    var msg by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var testing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val limit = cfg.fritzMax.coerceIn(0, 8)
+    if (limit == 0 && cfg.fritzMore.isEmpty()) return
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Altri FRITZ!Box (${cfg.fritzMore.size}/$limit)", style = MaterialTheme.typography.titleMedium)
+            Text("Ripetitori o un secondo FRITZ!Box nella stessa casa («solo Wi-Fi»: i client delle sue reti), " +
+                "oppure un FRITZ!Box di un altro posto raggiungibile dal telefono (Internet, traffico, dispositivi).",
+                style = MaterialTheme.typography.bodySmall)
+            for (b in cfg.fritzMore) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(b.name.ifEmpty { b.host }, style = MaterialTheme.typography.bodyLarge)
+                        Text(b.host + " · " + if (b.role == "wifi") "solo Wi-Fi" else "principale",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    IconButton(onClick = { onChange(cfg.fritzMore.filter { it.id != b.id }) }) {
+                        Icon(Icons.Filled.Delete, contentDescription = "Togli ${b.name.ifEmpty { b.host }}")
+                    }
+                }
+            }
+            if (cfg.fritzMore.size < limit) {
+                HorizontalDivider()
+                OutlinedTextField(name, { name = it }, label = { Text("Nome (es. Repeater soggiorno)") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(host, { host = it.trim() }, label = { Text("Indirizzo") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(user, { user = it.trim() }, label = { Text("Utente (vuoto = ultimo che ha fatto l'accesso)") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(password, { password = it }, label = { Text("Password") }, singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Solo Wi-Fi (ripetitore)", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    Switch(checked = wifiOnly, onCheckedChange = { wifiOnly = it })
+                }
+                msg?.let { (t, ok) -> Text(t, color = if (ok) GREEN else RED, style = MaterialTheme.typography.bodySmall) }
+                fun check(): String? = when {
+                    !ProbeConfig.validHost(host) -> "Indirizzo non valido"
+                    name.isNotEmpty() && !ProbeConfig.NAME_RE.matches(name) -> "Nome: lettere, numeri, spazi, . _ - (max 40)"
+                    else -> null
+                }
+                fun box(id: String) = FritzBox(id, name.trim(), host, user, password, if (wifiOnly) "wifi" else "main")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = {
+                        val err = check()
+                        if (err != null) { msg = err to false; return@Button }
+                        onChange(cfg.fritzMore + box(FritzBox.newId(cfg.fritzMore.map { it.id }.toSet())))
+                        name = ""; host = ""; user = ""; password = ""; msg = null
+                    }) { Text("Aggiungi") }
+                    OutlinedButton(enabled = !testing, onClick = {
+                        val err = check()
+                        if (err != null) { msg = err to false; return@OutlinedButton }
+                        testing = true
+                        msg = "Collegamento al FRITZ!Box…" to true
+                        val b = box("test")
+                        scope.launch {
+                            val r = withContext(Dispatchers.IO) { Fritz().summary(b) }
+                            msg = if (r.optBoolean("ok")) listOf(r.optString("model").ifEmpty { "FRITZ!Box" },
+                                r.optString("firmware").takeIf { it.isNotEmpty() }?.let { "FRITZ!OS $it" })
+                                .filterNotNull().joinToString(" · ") to true
+                            else "Errore: ${r.optString("error")}" to false
+                            testing = false
+                        }
+                    }) { Text("Prova") }
+                }
             }
         }
     }

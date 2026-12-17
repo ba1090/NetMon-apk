@@ -1,10 +1,33 @@
 package net.netmonhome.sonda
 
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.URI
+
+/** Un FRITZ!Box da leggere. id «main» è il principale di sempre (campi fritz_*); gli altri hanno un id
+ *  fisso e un ruolo: «main» (Internet, traffico, ospiti, dispositivi) o «wifi» (ripetitore o secondo
+ *  FRITZ nella stessa casa: solo i client delle sue reti). */
+data class FritzBox(val id: String, val name: String, val host: String, val user: String = "",
+                    val password: String = "", val role: String = "wifi") {
+    fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("host", host)
+        .put("user", user).put("password", password).put("role", role)
+
+    companion object {
+        val ID_RE = Regex("^[a-z0-9]{1,16}$")
+        fun fromJson(o: JSONObject) = FritzBox(o.optString("id"), o.optString("name"), o.optString("host"),
+            o.optString("user"), o.optString("password"), if (o.optString("role") == "main") "main" else "wifi")
+        fun newId(taken: Set<String>): String {
+            val rnd = java.security.SecureRandom()
+            while (true) {
+                val id = ByteArray(4).also { rnd.nextBytes(it) }.joinToString("") { "%02x".format(it) }
+                if (id !in taken && id != "main") return id
+            }
+        }
+    }
+}
 
 /**
  * Configurazione della sonda: la stessa di config.yaml della sonda Python (NetMonLight/probe).
@@ -36,7 +59,23 @@ data class ProbeConfig(
     val fritzHost: String = "192.168.178.1",
     val fritzUser: String = "",
     val fritzPassword: String = "",
+    val fritzMore: List<FritzBox> = emptyList(),     // altri FRITZ!Box (solo locali, come i campi fritz_*)
+    val routerPoll: Map<String, Int> = emptyMap(),   // secondi di lettura del traffico per router (dal server)
 ) {
+    /** FRITZ!Box da leggere: il principale per primo (id «main»), poi gli altri fino a fritz_max. */
+    fun fritzBoxes(): List<FritzBox> {
+        val out = ArrayList<FritzBox>()
+        if (fritzEnabled && fritzHost.isNotEmpty()) out += FritzBox("main", "", fritzHost, fritzUser, fritzPassword, "main")
+        for (b in fritzMore.take(fritzMax.coerceIn(0, 8))) {
+            if (b.host.isNotEmpty() && FritzBox.ID_RE.matches(b.id) && b.id != "main") out += b
+        }
+        return out
+    }
+
+    /** Ogni quanti secondi leggere il traffico: il principale traffic_interval, gli altri il loro valore
+     *  (se manca, quello del principale). 0 = spento. */
+    fun routerEvery(id: String): Int = if (id == "main") trafficInterval else routerPoll[id] ?: trafficInterval
+
     /** Pronta per partire: indirizzo valido e token presente. I dispositivi possono arrivare dal server. */
     val ready: Boolean get() = validServerUrl(serverUrl) && token.isNotBlank() && NAME_RE.matches(probeName)
 
@@ -57,6 +96,7 @@ data class ProbeConfig(
         put("probe_name", probeName)
         put("fritz_max", fritzMax)
         put("devices_max", devicesMax)
+        put("router_poll", JSONObject(routerPoll as Map<*, *>))
     }
 
     fun thresholdsJson(): JSONObject = JSONObject().apply {
@@ -74,6 +114,7 @@ data class ProbeConfig(
         put("fritz_host", fritzHost)
         put("fritz_user", fritzUser)
         put("fritz_password", fritzPassword)
+        put("fritz_more", JSONArray(fritzMore.map { it.toJson() }))
     }
 
     /**
@@ -110,7 +151,9 @@ data class ProbeConfig(
         val traffic = if (t is Int && (t == 0 || t in 2..300)) t else trafficInterval
         val mode = remote.optString("alert_mode").takeIf { it == "fisso" || it == "proporzionale" } ?: alertMode
         val name = remote.optString("probe_name").takeIf { NAME_RE.matches(it) } ?: probeName
+        val rp = remote.optJSONObject("router_poll")?.let { cleanRouterPoll(it) } ?: routerPoll
         return copy(
+            routerPoll = rp,
             devices = newDevices,
             interval = int("interval", 10, 3600, interval),
             pingCount = int("ping_count", 1, 10, pingCount),
@@ -141,6 +184,23 @@ data class ProbeConfig(
         private val LOCAL_SUFFIXES = listOf(".local", ".lan", ".home", ".home.arpa", ".internal",
             ".localdomain", ".fritz.box")
 
+        private val MOBILE = setOf("zte", "tplink")
+        const val ROUTER_POLL_MAX = 3600
+        const val MOBILE_MIN_EVERY = 60
+
+        /** Come clean_router_poll() in probe.py: FRITZ!Box (non «main») 0 oppure 2…3600, router mobili
+         *  almeno 60 (tenuti anche se l'app non li legge: tornano al server così come sono). */
+        fun cleanRouterPoll(rp: JSONObject): Map<String, Int> {
+            val out = linkedMapOf<String, Int>()
+            for (k in rp.keys().asSequence().take(16)) {
+                val v = rp.opt(k)
+                if (v !is Int) continue
+                if (k in MOBILE) out[k] = v.coerceIn(MOBILE_MIN_EVERY, ROUTER_POLL_MAX)
+                else if (FritzBox.ID_RE.matches(k) && k != "main" && (v == 0 || v in 2..ROUTER_POLL_MAX)) out[k] = v
+            }
+            return out
+        }
+
         fun fromJson(o: JSONObject): ProbeConfig {
             val d = ProbeConfig()
             val devs = linkedMapOf<String, String>()
@@ -169,6 +229,10 @@ data class ProbeConfig(
                 fritzHost = o.optString("fritz_host", d.fritzHost),
                 fritzUser = o.optString("fritz_user", d.fritzUser),
                 fritzPassword = o.optString("fritz_password", d.fritzPassword),
+                fritzMore = o.optJSONArray("fritz_more")?.let { a ->
+                    (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let(FritzBox::fromJson) }
+                } ?: emptyList(),
+                routerPoll = o.optJSONObject("router_poll")?.let { cleanRouterPoll(it) } ?: emptyMap(),
             )
         }
 
