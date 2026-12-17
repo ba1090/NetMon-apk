@@ -29,7 +29,9 @@ non va cambiato.
 La sonda si presenta come **gestita da Android** (`system.managed_by`): riavvio, aggiornamenti, reti
 Wi-Fi e watchdog non arrivano dal server, che lo spiega nella pagina della sonda.
 
-Non ancora presente: cambio dell'indirizzo del server dalla pagina.
+Il nuovo indirizzo del server si può chiedere anche dalla pagina della sonda (*Impostazioni → Sonde*): l'app lo
+prova con il suo token e ci passa solo se quel server la riconosce. Serve un server NetMon Light che accetti il
+cambio per le sonde gestite (`system.server_change_managed`).
 
 ## Uso
 

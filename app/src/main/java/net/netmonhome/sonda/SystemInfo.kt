@@ -64,6 +64,8 @@ object SystemInfo {
         o.put("scan", true)                      // e il controllo di sicurezza dei dispositivi
         o.put("scan_modes", true)                // con le modalità veloce, standard e approfondito
         o.put("port_check", true)                // e le porte già viste aperte quando il ping fallisce
+        o.put("server_change", true)             // e il nuovo indirizzo del server chiesto dalla pagina,
+        o.put("server_change_managed", true)     // che l'app prova e salva da sé anche se gestita da Android
         if (serverMs != null) o.put("server_ms", serverMs)
         return o
     }

@@ -60,6 +60,11 @@ class ProbeEngine(private val ctx: Context) {
     private var scanResult: JSONObject? = null         // risultato da inviare finché il server non lo conferma
     @Volatile private var portCheck: Map<String, List<Int>> = emptyMap()   // porte da provare se il ping fallisce
 
+    // Indirizzo del server cambiato dalla pagina: la sonda prova il nuovo indirizzo con il suo token, dice
+    // l'esito al server attuale e, solo se quel server l'ha confermato, ci passa (come probe.py)
+    private class ServerChange(val id: String, val url: String, val ok: Boolean, val error: String, var sent: Boolean = false)
+    private var serverChange: ServerChange? = null
+
     private var pushConfig = true            // al primo giro la configurazione va comunque al server
     private var dupError = false
     private var serverMs: Long? = null
@@ -185,6 +190,9 @@ class ProbeEngine(private val ctx: Context) {
             record.put("traffic_more", m)
         }
         runCatching { payload.put("system", SystemInfo.collect(ctx, buffer.count(), serverMs)) }
+        serverChange?.takeIf { !it.sent }?.let {
+            payload.put("server_change", JSONObject().put("id", it.id).put("ok", it.ok).put("error", it.error))
+        }
 
         var error: String? = null
         try {
@@ -206,7 +214,9 @@ class ProbeEngine(private val ctx: Context) {
             if (speed != null && reply.optString("speedtest_ack") != speed.optString("id")) {
                 Log.w(TAG, "Risultato dello speedtest non confermato dal server")
             }
+            serverChangeRequested(reply.opt("server_change"), cfg)
             cfg = applyReply(cfg, reply)
+            if (serverChangeAcked(reply.opt("server_change_ack"))) cfg = storage.loadConfig()   // da qui il nuovo
             val serverRev = reply.optInt("config_rev", 0)
             pushConfig = serverRev < cfg.configRev || !reply.optBoolean("has_config", false)
         } catch (e: HttpError) {
@@ -284,6 +294,47 @@ class ProbeEngine(private val ctx: Context) {
     private fun speedtestRequested(req: Any?) {
         val id = (req as? JSONObject)?.optString("id")?.take(40)?.takeIf { it.isNotEmpty() } ?: return
         if (id !in speedDone) speedReq = id
+    }
+
+    /** (true, "") se il server a quell'indirizzo riconosce il token di questa sonda, altrimenti (false, motivo). */
+    private fun serverCheck(url: String, cfg: ProbeConfig): Pair<Boolean, String> {
+        if (!ProbeConfig.validServerUrl(url)) return false to "indirizzo non valido (serve https://; http:// solo nella rete di casa)"
+        return try {
+            client.request("GET", ProbeConfig.baseUrl(url) + "/api/probe-config", cfg.token,
+                params = mapOf("probe" to cfg.probeName, "rev" to cfg.configRev.toString()), timeoutSec = 10)
+            true to ""
+        } catch (e: ProbeMoved) {
+            false to "quel server dice che la sonda appartiene a ${runCatching { java.net.URI(e.url).authority }.getOrNull() ?: e.url.take(100)}"
+        } catch (e: HttpError) {
+            when (e.status) {
+                401, 403 -> false to "quel server non riconosce il token di questa sonda: crea lì una sonda nuova e usa il suo " +
+                    "token, oppure sposta tutto il server con il backup completo"
+                404 -> false to "a quell'indirizzo non risponde un server netmon"
+                else -> false to "server non raggiungibile (${(e.message ?: "").take(120)})"
+            }
+        }
+    }
+
+    private fun serverChangeRequested(req: Any?, cfg: ProbeConfig) {
+        val r = req as? JSONObject ?: return
+        val id = r.optString("id").take(40)
+        if (id.isEmpty() || id == serverChange?.id) return
+        val url = r.optString("url").take(300)
+        val (ok, error) = serverCheck(url, cfg)
+        serverChange = ServerChange(id, url, ok, error)
+        if (ok) Log.w(TAG, "Nuovo indirizzo del server accettato da $url: ci passo dopo averlo detto al server attuale")
+        else Log.e(TAG, "Nuovo indirizzo del server $url non usato: $error")
+    }
+
+    /** Il server attuale ha ricevuto l'esito: se era positivo, da qui in poi si scrive al nuovo indirizzo. */
+    private fun serverChangeAcked(ack: Any?): Boolean {
+        val sc = serverChange ?: return false
+        if (ack !is String || ack != sc.id || sc.sent) return false
+        sc.sent = true
+        if (!sc.ok) return false
+        storage.saveConfig(storage.loadConfig().copy(serverUrl = sc.url))
+        Log.w(TAG, "Indirizzo del server cambiato dalla pagina: ora scrive a ${sc.url}")
+        return true
     }
 
     private fun followMove(cfg: ProbeConfig, url: String) {
