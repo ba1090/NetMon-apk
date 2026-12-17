@@ -18,7 +18,22 @@ android {
         versionName = "1.0.0"
     }
 
+    // Chiave debug fissa nel repository: senza, ogni macchina (e ogni run della CI) firma con una chiave
+    // diversa e Android rifiuta l'aggiornamento («in conflitto con un pacchetto esistente»).
+    // È solo la chiave di sviluppo con le password standard di Android: le release usano keystore.properties.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("debug")
+        }
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
