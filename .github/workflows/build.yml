@@ -6,9 +6,16 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Una pubblicazione alla volta: la release «debug» viene rifatta a ogni build
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write          # per pubblicare l'APK nella release «debug»
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -22,3 +29,18 @@ jobs:
         with:
           name: netmon-sonda-debug
           path: app/build/outputs/apk/debug/app-debug.apk
+      # APK scaricabile con un link fisso (non zip):
+      # https://github.com/<repo>/releases/download/debug/netmon-sonda-debug.apk
+      # Non per le pull request da fork: il loro token non può scrivere nel repository.
+      - name: Pubblica l'APK nella release «debug»
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk netmon-sonda-debug.apk
+          gh release delete debug --cleanup-tag --yes || true
+          gh release create debug netmon-sonda-debug.apk --prerelease --target "$SHA" \
+            --title "Sonda Android debug (${SHA::7})" \
+            --notes "APK debug dell'ultima build (commit ${SHA::7}, ${{ github.ref_name }}). Build di sviluppo, firmata con la chiave debug: si aggiorna installandola sopra la precedente."
