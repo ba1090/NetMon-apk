@@ -73,4 +73,14 @@ class ProbeConfigTest {
         assertEquals(0, b.count())
         assertEquals(200, sent[1].getJSONObject(0).getInt("ts"))
     }
+
+    @Test
+    fun remoteConfigWithNullName() {
+        val remote = org.json.JSONObject("""{"devices": {"gw": "192.168.1.1"}, "interval": 60, "probe_name": null,
+            "router_poll": null, "net_reboot": null, "alert_mode": "fisso"}""")
+        val c = ProbeConfig(probeName = "casa").withRemote(remote, 7)
+        org.junit.Assert.assertEquals("casa", c.probeName)
+        org.junit.Assert.assertEquals(mapOf("gw" to "192.168.1.1"), c.devices.toMap())
+        org.junit.Assert.assertEquals(7, c.configRev)
+    }
 }

@@ -181,7 +181,8 @@ data class ProbeConfig(
         val t = remote.opt("traffic_interval")
         val traffic = if (t is Int && (t == 0 || t in 2..300)) t else trafficInterval
         val mode = remote.optString("alert_mode").takeIf { it == "fisso" || it == "proporzionale" } ?: alertMode
-        val name = remote.optString("probe_name").takeIf { NAME_RE.matches(it) } ?: probeName
+        // probe_name può arrivare null (nome non cambiato dalla pagina): optString darebbe «null»
+        val name = (remote.opt("probe_name") as? String)?.takeIf { NAME_RE.matches(it) } ?: probeName
         val rp = remote.optJSONObject("router_poll")?.let { cleanRouterPoll(it) } ?: routerPoll
         return copy(
             routerPoll = rp,
