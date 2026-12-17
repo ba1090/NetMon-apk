@@ -31,6 +31,8 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
       # Versione pubblicata, con un link fisso che porta sempre all'ultima (non zip):
       # https://github.com/<repo>/releases/latest/download/netmon-sonda.apk
+      # Lo stesso APK c'è anche come netmon-sonda-<versione>.apk, con la versione nel nome.
+      # Il nome fisso resta: lo usano il link nelle mail d'invito e l'aggiornamento automatico.
       # La release si chiama come la versione (file VERSION, la stessa del server). Una nuova build
       # della stessa versione sostituisce l'APK. Da main, o lanciata a mano dalla pagina Actions.
       - name: Pubblica l'APK nella release della versione
@@ -42,11 +44,12 @@ jobs:
         run: |
           VER=$(tr -d '[:space:]' < VERSION)
           cp app/build/outputs/apk/debug/app-debug.apk netmon-sonda.apk
+          cp app/build/outputs/apk/debug/app-debug.apk "netmon-sonda-$VER.apk"
           if gh release view "v$VER" >/dev/null 2>&1; then
-            gh release upload "v$VER" netmon-sonda.apk --clobber
+            gh release upload "v$VER" netmon-sonda.apk "netmon-sonda-$VER.apk" --clobber
             gh release edit "v$VER" --latest --prerelease=false
           else
-            gh release create "v$VER" netmon-sonda.apk --latest --target "$SHA" \
+            gh release create "v$VER" netmon-sonda.apk "netmon-sonda-$VER.apk" --latest --target "$SHA" \
               --title "Sonda Android $VER" \
               --notes "App NetMon per Android, versione $VER (la stessa del server). Si aggiorna installandola sopra la precedente: configurazione e token restano."
           fi

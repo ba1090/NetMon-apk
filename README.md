@@ -66,7 +66,11 @@ compila e lo pubblica nella release della versione (`v` più il contenuto di `VE
 l'ultima. Questo link porta sempre all'ultima versione, da aprire sul telefono:
 https://github.com/ba1090/NetMon-apk/releases/latest/download/netmon-sonda.apk
 
-È lo stesso link dell'email d'invito e della guida del server. Le pull request pubblicano invece una
+È lo stesso link dell'email d'invito e della guida del server. Nella pagina della release lo stesso
+APK c'è anche con la versione nel nome, per esempio `netmon-sonda-1.2.20261217.153400.apk`:
+https://github.com/ba1090/NetMon-apk/releases/latest
+
+Le pull request pubblicano invece una
 build di prova nella pre-release `debug`:
 https://github.com/ba1090/NetMon-apk/releases/download/debug/netmon-sonda-debug.apk
 
