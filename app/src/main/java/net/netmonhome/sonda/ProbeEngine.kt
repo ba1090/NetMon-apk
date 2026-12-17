@@ -36,6 +36,16 @@ object ProbeState {
     private val _status = MutableStateFlow(ProbeStatus())
     val status: StateFlow<ProbeStatus> = _status
     fun update(fn: (ProbeStatus) -> ProbeStatus) = _status.update(fn)
+
+    /** Fase del ciclo in corso, per il registro quando il controllo trova il ciclo fermo. */
+    @Volatile var stage: String = ""
+        private set
+    @Volatile var stageSince: Long = 0L
+        private set
+    fun stage(s: String) {
+        stage = s
+        stageSince = android.os.SystemClock.elapsedRealtime()
+    }
 }
 
 /**
@@ -125,11 +135,13 @@ class ProbeEngine(private val ctx: Context) {
             kind to job
         }
         mobileJobs.keys.retainAll(mobile.map { it.first }.toSet())
+        ProbeState.stage("ping dei dispositivi")
         val results = Pinger.pingAll(cfg.devices, cfg.pingCount, cfg.pingTimeout, cfg.pingParallel, cycle)
         // speedtest chiesto dalla pagina: alla fine del ciclo dei ping, risultato con questo report
         val speed = speedReq?.let { id ->
             speedReq = null
             ProbeState.update { it.copy(speedtestRunning = true) }
+            ProbeState.stage("speedtest")
             val r = kotlinx.coroutines.withContext(Dispatchers.IO) { Speedtest().run(id) }
             speedDone += id
             while (speedDone.size > 50) speedDone.remove(speedDone.first())
@@ -148,6 +160,7 @@ class ProbeEngine(private val ctx: Context) {
         // niente ping, ma una porta già vista aperta risponde: il dispositivo è acceso
         val down = results.filterValues { !it.ok }.keys.toList()
         if (down.isNotEmpty() && portCheck.isNotEmpty()) {
+            ProbeState.stage("controllo delle porte")
             val pc = kotlinx.coroutines.withContext(Dispatchers.IO) {
                 runCatching { Scanner.portCheck(cfg.devices, down, portCheck) }.getOrDefault(emptyMap())
             }
@@ -164,6 +177,7 @@ class ProbeEngine(private val ctx: Context) {
         // rifiuterebbe, e se ne ha una la rimanda lui con la risposta
         if (pushConfig && cfg.devices.isNotEmpty()) payload.put("config", cfg.sharedJson())
         val others = org.json.JSONArray()
+        ProbeState.stage("FRITZ!Box e router")
         val deadline = SystemClock.elapsedRealtime() + 50_000
         for ((box, job) in jobs) {
             val s = withTimeoutOrNull(maxOf(100L, deadline - SystemClock.elapsedRealtime())) { job.await() }
@@ -191,6 +205,7 @@ class ProbeEngine(private val ctx: Context) {
             payload.put("traffic_more", m)
             record.put("traffic_more", m)
         }
+        ProbeState.stage("stato del telefono")
         runCatching { payload.put("system", SystemInfo.collect(ctx, buffer.count(), serverMs)) }
         serverChange?.takeIf { !it.sent }?.let {
             payload.put("server_change", JSONObject().put("id", it.id).put("ok", it.ok).put("error", it.error))
@@ -198,6 +213,7 @@ class ProbeEngine(private val ctx: Context) {
 
         var error: String? = null
         try {
+            ProbeState.stage("invio al server")
             if (!dupError) buffer.flush { batch ->
                 client.request("POST", ProbeConfig.baseUrl(cfg.serverUrl) + "/api/backfill", cfg.token,
                     JSONObject().put("probe", cfg.probeName).put("reports", batch), timeoutSec = 30)
@@ -220,6 +236,7 @@ class ProbeEngine(private val ctx: Context) {
             }
             serverChangeRequested(reply.opt("server_change"), cfg)
             cfg = applyReply(cfg, reply)
+            ProbeState.stage("confronto della configurazione")
             cfg = resync(cfg, reply)
             if (serverChangeAcked(reply.opt("server_change_ack"))) cfg = storage.loadConfig()   // da qui il nuovo
             val serverRev = reply.optInt("config_rev", 0)
@@ -400,6 +417,7 @@ class ProbeEngine(private val ctx: Context) {
      *  senza scambi riusciti (con ciclo di 60 s e config_poll 60, mai). */
     private suspend fun waitNext(start0: ProbeConfig, startedAt: Long) {
         var cfg = start0
+        ProbeState.stage("attesa del prossimo ciclo")
         val deadline = startedAt + cfg.interval * 1000L
         while (true) {
             val now = SystemClock.elapsedRealtime()

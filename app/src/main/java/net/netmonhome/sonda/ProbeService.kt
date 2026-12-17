@@ -15,6 +15,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -71,8 +72,15 @@ class ProbeService : Service() {
                 " (non esclusa dall'ottimizzazione della batteria: Android può fermarla)")
             loop = scope.launch {
                 startEngine()
+                var lastTick = SystemClock.elapsedRealtime()
+                var lastUp = SystemClock.uptimeMillis()
                 while (true) {                               // aggiorna la notifica e controlla il ciclo
                     delay(5_000)
+                    val now = SystemClock.elapsedRealtime()
+                    val up = SystemClock.uptimeMillis()
+                    if (now - lastTick > FROZEN_MS) frozen(now - lastTick, up - lastUp)
+                    lastTick = now
+                    lastUp = up
                     getSystemService(NotificationManager::class.java).notify(NOTIF_ID, notification(summary()))
                     checkEngine()
                 }
@@ -94,6 +102,26 @@ class ProbeService : Service() {
         engine = scope.launch { ProbeEngine(applicationContext).run() }
     }
 
+    /**
+     * Questo controllo gira ogni 5 secondi: se tra due giri passa più di un minuto, l'app è rimasta
+     * ferma. Se nel frattempo il processore era sveglio (uptime cresciuto con il tempo reale) Android
+     * ha congelato l'app, come fanno i risparmi energetici di alcuni produttori; altrimenti il telefono
+     * è andato in sospensione nonostante il wake lock. Il ciclo non è bloccato: non lo si riavvia.
+     */
+    private fun frozen(gap: Long, upGap: Long) {
+        val cpuAwake = upGap > gap / 2
+        EventLog.add(this, "App ferma per ${duration(gap)}: " + (if (cpuAwake)
+            "congelata da Android (risparmio energetico del telefono)" else "telefono in sospensione") +
+            (if (idleMode()) ", Android in Doze" else "") +
+            (if (batteryExempt()) "" else ", app non esclusa dall'ottimizzazione della batteria"))
+        engineStarted = System.currentTimeMillis()
+    }
+
+    private fun duration(ms: Long): String {
+        val s = ms / 1000
+        return if (s < 120) "$s s" else "${s / 60} min ${s % 60} s"
+    }
+
     /** Se il ciclo della sonda non finisce un giro da troppo tempo (rete o comando bloccati) lo riavvia. */
     private fun checkEngine() {
         val cfg = runCatching { Storage(this).loadConfig() }.getOrNull() ?: return
@@ -102,8 +130,10 @@ class ProbeService : Service() {
         val last = maxOf(ProbeState.status.value.lastCycle, engineStarted)
         val idle = System.currentTimeMillis() - last
         if (idle < limit) return
-        EventLog.add(this, "Nessun ciclo da ${idle / 60_000} min: riavvio del ciclo della sonda" +
-            (if (idleMode()) " (Android in Doze)" else ""))
+        val stage = ProbeState.stage.ifEmpty { "avvio" }
+        val since = if (ProbeState.stageSince > 0) " da " + duration(SystemClock.elapsedRealtime() - ProbeState.stageSince) else ""
+        EventLog.add(this, "Nessun ciclo da ${idle / 60_000} min, fermo in «$stage»$since: " +
+            "riavvio del ciclo della sonda" + (if (idleMode()) " (Android in Doze)" else ""))
         engine?.cancel()
         startEngine()
     }
@@ -200,6 +230,7 @@ class ProbeService : Service() {
     companion object {
         const val CHANNEL = "sonda"
         const val NOTIF_ID = 1
+        private const val FROZEN_MS = 60_000L          // giri del controllo più distanti di così: app ferma
         private const val PREFS = "service"
 
         fun isEnabled(ctx: Context) = ctx.getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("enabled", false)
