@@ -11,7 +11,8 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.TimeUnit
 
-data class PingResult(val ok: Boolean, val rtt: Double?)
+/** Esito del ping. via: «icmp» (comando ping) o «tcp» (prova di riserva); note: perché il ping non va. */
+data class PingResult(val ok: Boolean, val rtt: Double?, val via: String = "icmp", val note: String? = null)
 
 /**
  * Ping con il comando di sistema (/system/bin/ping): su Android un'app non può aprire socket ICMP
@@ -49,24 +50,58 @@ object Pinger {
     }
 
     suspend fun ping(host: String, count: Int, timeout: Int): PingResult = withContext(Dispatchers.IO) {
-        if (!ProbeConfig.validHost(host)) return@withContext PingResult(false, null)
+        if (!ProbeConfig.validHost(host)) return@withContext PingResult(false, null, note = "indirizzo non valido")
+        val icmp = icmp(host, count, timeout)
+        if (icmp.ok) return@withContext icmp
+        // Su alcuni telefoni il comando ping non è permesso alle app, e alcuni dispositivi non rispondono
+        // al ping: se una porta TCP risponde (anche «connessione rifiutata») il dispositivo è acceso.
+        tcp(host, timeout)?.let { return@withContext PingResult(true, it, "tcp", icmp.note) }
+        icmp
+    }
+
+    private fun icmp(host: String, count: Int, timeout: Int): PingResult {
         val cmd = listOf(binary(host.contains(':')), "-n", "-q", "-c", count.toString(),
             "-W", timeout.toString(), host)
-        try {
+        return try {
             val p = ProcessBuilder(cmd).redirectErrorStream(true).start()
             val limit = count.toLong() * (timeout + 1) + 2
             val out = StringBuilder()
-            val reader = Thread { out.append(p.inputStream.bufferedReader().readText()) }.apply { start() }
+            val reader = Thread { runCatching { out.append(p.inputStream.bufferedReader().readText()) } }.apply { start() }
             if (!p.waitFor(limit, TimeUnit.SECONDS)) {
                 p.destroyForcibly()
-                return@withContext PingResult(false, null)
+                return PingResult(false, null, note = "il comando ping non ha finito in tempo")
             }
             reader.join(1000)
-            val ok = p.exitValue() == 0
+            val code = p.exitValue()
             val rtt = RTT_RE.find(out)?.groupValues?.get(1)?.toDoubleOrNull()
-            PingResult(ok, if (ok && rtt != null) Math.round(rtt * 100) / 100.0 else null)
+            if (code == 0) return PingResult(true, rtt?.let { Math.round(it * 100) / 100.0 })
+            val text = out.lines().map { it.trim() }.lastOrNull { it.isNotEmpty() && !it.startsWith("---") && !it.startsWith("rtt") }
+            PingResult(false, null, note = if (code == 1) "nessuna risposta al ping"
+                else "ping non riuscito (codice $code${text?.let { ": " + it.take(120) } ?: ""})")
         } catch (e: Exception) {
-            PingResult(false, null)
+            PingResult(false, null, note = "comando ping non disponibile (${e.message?.take(120)})")
         }
     }
+
+    /** Millisecondi della prima porta TCP che risponde (connessa o rifiutata), null se nessuna. */
+    internal fun tcp(host: String, timeout: Int, ports: List<Int> = TCP_PORTS): Double? {
+        val addr = try { java.net.InetAddress.getByName(host) } catch (e: Exception) { return null }
+        for (port in ports) {
+            val t0 = System.nanoTime()
+            val answered = try {
+                java.net.Socket().use { it.connect(java.net.InetSocketAddress(addr, port), timeout.coerceIn(1, 10) * 1000) }
+                true
+            } catch (e: java.net.ConnectException) {
+                // rifiutata dal dispositivo (RST): è acceso. «Host unreachable» o «Network unreachable» no.
+                val m = e.message ?: ""
+                "refused" in m.lowercase() || "ECONNREFUSED" in m
+            } catch (e: Exception) {
+                false
+            }
+            if (answered) return Math.round((System.nanoTime() - t0) / 10_000.0) / 100.0
+        }
+        return null
+    }
+
+    private val TCP_PORTS = listOf(80, 443, 53, 22)
 }

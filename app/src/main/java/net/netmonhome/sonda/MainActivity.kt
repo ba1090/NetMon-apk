@@ -235,7 +235,9 @@ private fun DevicesCard(cfg: ProbeConfig, s: ProbeStatus, onChange: (LinkedHashM
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(n, style = MaterialTheme.typography.bodyLarge)
-                        Text(h + (r?.rtt?.let { " · $it ms" } ?: ""), style = MaterialTheme.typography.bodySmall)
+                        Text(h + (r?.rtt?.let { " · $it ms" } ?: "") + (if (r?.via == "tcp") " (TCP)" else ""),
+                            style = MaterialTheme.typography.bodySmall)
+                        r?.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (r.ok) Color.Gray else RED) }
                     }
                     IconButton(onClick = { onChange(LinkedHashMap(cfg.devices).apply { remove(n) }) }) {
                         Icon(Icons.Filled.Delete, contentDescription = "Togli $n")
