@@ -69,6 +69,7 @@ class ProbeEngine(private val ctx: Context) {
     private var dupError = false
     private var serverMs: Long? = null
     private var lastContact = SystemClock.elapsedRealtime()
+    private var failing = false                       // per scrivere nel registro solo i cambi di stato
 
     suspend fun run() = coroutineScope {
         var cycle = 0
@@ -205,6 +206,8 @@ class ProbeEngine(private val ctx: Context) {
             serverMs = SystemClock.elapsedRealtime() - t0
             lastContact = SystemClock.elapsedRealtime()
             if (dupError) Log.i(TAG, "Il server accetta di nuovo i dati di questa sonda")
+            if (failing) EventLog.add(ctx, "Invio al server ripreso")
+            failing = false
             dupError = false
             speedtestRequested(reply.opt("speedtest"))
             reply.optString("scan_ack").takeIf { it.isNotEmpty() && it == scanResult?.optString("id") }?.let { scanResult = null }
@@ -229,6 +232,8 @@ class ProbeEngine(private val ctx: Context) {
                 else -> Log.e(TAG, "Invio al server fallito: ${e.message}")
             }
             error = e.message
+            if (!failing) EventLog.add(ctx, "Invio al server fallito: ${e.message}")
+            failing = true
             runCatching { buffer.append(record) }
         }
         val refused = if (dupError) error else null

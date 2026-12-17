@@ -180,6 +180,7 @@ private fun Screen() {
                         WifiCard()
                         BatteryCard()
                         BatteryHint()
+                        EventsCard()
                     }
                     Page.SERVER -> ServerCard(cfg) { url, token, name, interval ->
                         val cur = storage.loadConfig()
@@ -336,6 +337,26 @@ private fun WifiCard() {
     }
 }
 
+/** Registro della sonda: le ultime cose successe, dalla più recente. */
+@Composable
+private fun EventsCard() {
+    val ctx = LocalContext.current
+    LaunchedEffect(Unit) { EventLog.load(ctx) }
+    val events by EventLog.events.collectAsStateWithLifecycle()
+    val p = pal
+    val fmt = remember { java.text.SimpleDateFormat("dd/MM HH:mm:ss", java.util.Locale.ITALY) }
+    Section("Registro", SIcons.system, hint = "Le ultime cose successe alla sonda: invii falliti e ripresi, rete persa, " +
+        "Doze di Android, riavvii. Se smette di inviare, qui si vede perché.") {
+        if (events.isEmpty()) Hint("Ancora niente.")
+        for (e in events.takeLast(20).asReversed()) {
+            Row(Modifier.fillMaxWidth()) {
+                Text(fmt.format(Date(e.at)), Modifier.width(118.dp), fontFamily = Mono, fontSize = 12.sp, color = p.muted)
+                Text(e.text, Modifier.weight(1f), fontSize = 13.sp, color = p.ink)
+            }
+        }
+    }
+}
+
 /** Batteria del telefono, aggiornata quando Android ne annuncia un cambiamento. */
 @Composable
 private fun BatteryCard() {
@@ -371,14 +392,16 @@ private fun BatteryCard() {
 private fun BatteryHint() {
     val ctx = LocalContext.current
     val pm = ctx.getSystemService(PowerManager::class.java)
+    // ricontrollato al ritorno nell'app: l'utente può aver detto di no nella finestra di Android
     var ignoring by remember { mutableStateOf(pm.isIgnoringBatteryOptimizations(ctx.packageName)) }
+    LifecycleResumeEffect(Unit) { ignoring = pm.isIgnoringBatteryOptimizations(ctx.packageName); onPauseOrDispose { } }
     if (ignoring) return
-    Section("Risparmio energetico", SIcons.battery, hint = "Android può sospendere la sonda quando lo schermo è spento. " +
-        "Escludi l'app dall'ottimizzazione della batteria e lascia il telefono in carica.") {
+    Section("Risparmio energetico", SIcons.battery, hint = "Dopo un po' a schermo spento Android mette il telefono " +
+        "in Doze e toglie la rete all'app: la sonda smette di inviare. Escludi l'app dall'ottimizzazione della batteria.") {
+        Note("La sonda non è esclusa dall'ottimizzazione della batteria.", pal.warn)
         OutlinedButton(onClick = {
             ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
                 Uri.parse("package:${ctx.packageName}")))
-            ignoring = true
         }) { Text("Escludi dall'ottimizzazione") }
     }
 }
