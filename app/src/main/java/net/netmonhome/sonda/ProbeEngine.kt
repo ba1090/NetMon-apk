@@ -80,6 +80,8 @@ class ProbeEngine(private val ctx: Context) {
     private var serverMs: Long? = null
     private var lastContact = SystemClock.elapsedRealtime()
     private var failing = false                       // per scrivere nel registro solo i cambi di stato
+    private var failingSince = 0L                     // primo invio fallito di fila (elapsedRealtime)
+    private var failLogged = 0L                       // ultima riga «ancora fallito» nel registro
     private var lastResync = 0L                       // ultimo confronto con la configurazione del server
 
     suspend fun run() = coroutineScope {
@@ -223,7 +225,7 @@ class ProbeEngine(private val ctx: Context) {
             serverMs = SystemClock.elapsedRealtime() - t0
             lastContact = SystemClock.elapsedRealtime()
             if (dupError) Log.i(TAG, "Il server accetta di nuovo i dati di questa sonda")
-            if (failing) EventLog.add(ctx, "Invio al server ripreso")
+            if (failing) EventLog.add(ctx, "Invio al server ripreso dopo ${(SystemClock.elapsedRealtime() - failingSince) / 60_000} min")
             failing = false
             dupError = false
             speedtestRequested(reply.opt("speedtest"))
@@ -251,7 +253,16 @@ class ProbeEngine(private val ctx: Context) {
                 else -> Log.e(TAG, "Invio al server fallito: ${e.message}")
             }
             error = e.message
-            if (!failing) EventLog.add(ctx, "Invio al server fallito: ${e.message}")
+            val now = SystemClock.elapsedRealtime()
+            if (!failing) {
+                EventLog.add(ctx, "Invio al server fallito: ${e.message}")
+                failingSince = now
+                failLogged = now
+            } else if (now - failLogged >= FAIL_LOG_MS) {   // ogni 15 minuti, finché non riprende
+                EventLog.add(ctx, "Invio al server ancora fallito da ${(now - failingSince) / 60_000} min: ${e.message}" +
+                    " (${buffer.count() + 1} misure in attesa)")
+                failLogged = now
+            }
             failing = true
             runCatching { buffer.append(record) }
         }
@@ -450,6 +461,7 @@ class ProbeEngine(private val ctx: Context) {
     companion object {
         const val TAG = "NetMonSonda"
         private const val RESYNC_MS = 10 * 60_000L
+        private const val FAIL_LOG_MS = 15 * 60_000L
     }
 }
 
