@@ -20,6 +20,9 @@ class ProbeMoved(val url: String) : HttpError("sonda spostata su $url", 410)
  * X-Netmon-Instance, X-Netmon-Host). HttpURLConnection riusa da sé la connessione (keep-alive).
  */
 class ServerClient(private val instanceId: String, private val hostName: String) {
+    /** Dopo un errore di rete la richiesta seguente apre una connessione nuova invece di riusare quella
+     *  del pool, che dopo un cambio di rete (Wi-Fi riconnesso) può restare appesa a quella vecchia. */
+    @Volatile private var fresh = false
 
     fun request(method: String, url: String, token: String, body: JSONObject? = null,
                 params: Map<String, String> = emptyMap(), timeoutSec: Int = 15): JSONObject {
@@ -40,6 +43,7 @@ class ServerClient(private val instanceId: String, private val hostName: String)
             conn.setRequestProperty("Authorization", "Bearer $token")
             conn.setRequestProperty("X-Netmon-Instance", instanceId)
             conn.setRequestProperty("X-Netmon-Host", hostName)
+            if (fresh) conn.setRequestProperty("Connection", "close")
             if (body != null) {
                 val data = body.toString().toByteArray()
                 conn.doOutput = true
@@ -57,14 +61,18 @@ class ServerClient(private val instanceId: String, private val hostName: String)
                 val detail = parse(raw)?.opt("detail")?.toString() ?: ""
                 throw HttpError("$status ${conn.responseMessage ?: ""}: ${raw.take(200)}", status, detail)
             }
+            fresh = false
             return parse(raw) ?: JSONObject()
         } catch (e: HttpError) {
+            if (e.status == null) { fresh = true; conn.disconnect() }
             throw e
         } catch (e: IOException) {
+            // errore di rete: la connessione si chiude e la prossima richiesta ne apre una nuova
+            fresh = true
+            conn.disconnect()
             throw HttpError(e.message ?: e.javaClass.simpleName)
-        } finally {
-            // disconnect() chiuderebbe la connessione persistente: si lascia al pool di sistema
         }
+        // se va bene la connessione resta al pool di sistema (keep-alive): disconnect() la chiuderebbe
     }
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
