@@ -1,10 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- http:// è ammesso solo verso la rete di casa: l'app lo controlla prima di salvare l'indirizzo
-     (come la sonda Python, valid_server_url). Android non sa distinguere gli IP privati qui. -->
+<!-- http:// serve verso la rete di casa (router, server locale), e Android non sa distinguere gli IP privati
+     qui. Verso il server l'app lo controlla due volte: quando salva l'indirizzo (validServerUrl) e prima di
+     spedire il token (ServerClient). I servizi su Internet che usa sono solo https. -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="true">
         <trust-anchors>
             <certificates src="system" />
         </trust-anchors>
     </base-config>
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">netmonhome.net</domain>
+        <domain includeSubdomains="true">github.com</domain>
+        <domain includeSubdomains="true">githubusercontent.com</domain>
+        <domain includeSubdomains="true">cloudflare.com</domain>
+    </domain-config>
 </network-security-config>

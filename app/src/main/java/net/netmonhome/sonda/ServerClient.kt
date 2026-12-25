@@ -33,6 +33,10 @@ class ServerClient(private val instanceId: String, private val hostName: String)
         } catch (e: Exception) {
             throw HttpError("indirizzo non valido: $url")
         }
+        // Ultimo controllo prima di spedire il token: in chiaro solo verso la rete di casa, anche se un
+        // indirizzo sbagliato fosse arrivato fin qui. Si guarda l'host che si apre davvero (conn.url).
+        if (conn.url.protocol != "https" && !ProbeConfig.isLocalHost(conn.url.host))
+            throw HttpError("indirizzo non sicuro: fuori dalla rete di casa serve https://")
         try {
             conn.requestMethod = method
             conn.connectTimeout = timeoutSec * 1000
