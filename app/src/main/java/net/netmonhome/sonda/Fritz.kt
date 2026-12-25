@@ -209,7 +209,10 @@ class Fritz(private val clock: () -> Long = { SystemClock.elapsedRealtime() }, p
             } catch (e: IOException) { throw e } catch (e: Exception) {
                 Log.i(TAG, "Mappa mesh del FRITZ!Box non disponibile: ${e.message}")
             }
-            hostList?.let { data.put("netdev", netDevices(it, byMac)) }
+            hostList?.let {
+                data.put("netdev", netDevices(it, byMac))
+                data.put("guest_hosts", guestHosts(it))
+            }
         }
         if ((fiberAt == null || mono - fiberAt!! > MESH_EVERY) && !late()) {
             fiberAt = mono
@@ -335,6 +338,8 @@ class Fritz(private val clock: () -> Long = { SystemClock.elapsedRealtime() }, p
         const val WEAK_DBM = -75
         const val WEAK_KBIT = 30_000
         const val NETDEV_MAX = 200
+        const val GUEST_HOSTS_MAX = 100            // ospiti noti al FRITZ!Box, anche scollegati
+        const val GUEST_NET = "192.168.189."       // rete ospiti del FRITZ!Box, sempre questa
 
         fun truthy(v: Any?) = v == true || v == 1 || v == "1" || v == "true" || v == "True"
 
@@ -463,6 +468,26 @@ class Fritz(private val clock: () -> Long = { SystemClock.elapsedRealtime() }, p
                     .put("more", maxOf(0, cl.size - MESH_CLIENTS)))
             }
             return JSONObject().put("nodes", out).put("clients", parent.keys.sumOf { clients.getValue(it).size })
+        }
+
+        /**
+         * Ospiti noti al FRITZ!Box, anche scollegati: MAC, nome e ultimo IP, come guest_hosts() in probe.py.
+         * Il server li usa per dare un nome agli ospiti in «Non avvisare per questi dispositivi» senza
+         * aspettare che si ricolleghino. Solo gli ospiti: dei dispositivi di casa il MAC non esce dalla sonda.
+         */
+        fun guestHosts(hosts: List<Map<String, String>>): JSONArray {
+            val out = JSONArray()
+            for (h in hosts) {
+                if (out.length() >= GUEST_HOSTS_MAX) break
+                val mac = (h["MACAddress"] ?: "").uppercase()
+                val ip = (h["IPAddress"] ?: "").take(45)
+                val name = (h["HostName"] ?: "").take(60)
+                if (mac.isNotEmpty() && (name.isNotEmpty() || ip.isNotEmpty()) &&
+                    (truthy(h["X_AVM-DE_Guest"]) || ip.startsWith(GUEST_NET))) {
+                    out.put(JSONObject().put("mac", mac).put("name", name).put("ip", ip))
+                }
+            }
+            return out
         }
 
         /** Dispositivi noti al FRITZ!Box per la pagina «Dispositivi in rete», come net_devices() in probe.py. */
