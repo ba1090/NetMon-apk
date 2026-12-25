@@ -107,6 +107,25 @@ class FritzTest {
         ProbeConfig(fritzEnabled = true, fritzHost = "127.0.0.1", fritzUser = "", fritzPassword = password)
 
     @Test
+    fun guestHostsOnlyGuestsWithNameOrIp() {
+        val hosts = listOf(
+            mapOf("MACAddress" to "aa:bb:cc:00:00:01", "HostName" to "Ospite", "IPAddress" to "192.168.189.20",
+                "X_AVM-DE_Guest" to "1", "Active" to "0"),
+            mapOf("MACAddress" to "aa:bb:cc:00:00:02", "HostName" to "", "IPAddress" to "192.168.189.21"),
+            mapOf("MACAddress" to "aa:bb:cc:00:00:03", "HostName" to "Casa", "IPAddress" to "192.168.178.5"),
+            mapOf("MACAddress" to "", "HostName" to "Senza MAC", "X_AVM-DE_Guest" to "1"),
+            mapOf("MACAddress" to "aa:bb:cc:00:00:04", "HostName" to "", "IPAddress" to "", "X_AVM-DE_Guest" to "1"),
+        )
+        val g = Fritz.guestHosts(hosts)
+        assertEquals(2, g.length())
+        assertEquals("AA:BB:CC:00:00:01", g.getJSONObject(0).getString("mac"))
+        assertEquals("Ospite", g.getJSONObject(0).getString("name"))
+        assertEquals("192.168.189.21", g.getJSONObject(1).getString("ip"))
+        val many = (1..150).map { mapOf("MACAddress" to "m$it", "HostName" to "h$it", "X_AVM-DE_Guest" to "1") }
+        assertEquals(Fritz.GUEST_HOSTS_MAX, Fritz.guestHosts(many).length())
+    }
+
+    @Test
     fun summaryFromFakeFritz() {
         var now = 1_000_000L
         val fritz = Fritz(clock = { now }, port = port)
