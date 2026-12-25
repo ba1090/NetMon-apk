@@ -38,6 +38,9 @@ android {
     buildTypes {
         debug {
             signingConfig = signingConfigs.getByName("debug")
+            // È l'APK pubblicato: se fosse «debuggable», da un computer collegato via USB basterebbe
+            // `adb shell run-as` per leggere subito config.json (token e password dei router)
+            isDebuggable = false
         }
         release {
             isMinifyEnabled = true

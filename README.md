@@ -71,7 +71,7 @@ l'ultima. Questo link porta sempre all'ultima versione, da aprire sul telefono:
 https://github.com/ba1090/NetMon-apk/releases/latest/download/netmon-sonda.apk
 
 È lo stesso link dell'email d'invito e della guida del server. Nella pagina della release lo stesso
-APK c'è anche con la versione nel nome, per esempio `netmon-sonda-1.2.20261225.161725.apk`:
+APK c'è anche con la versione nel nome, per esempio `netmon-sonda-1.2.20261225.214943.apk`:
 https://github.com/ba1090/NetMon-apk/releases/latest
 
 Le pull request pubblicano invece una
@@ -113,9 +113,20 @@ poi `./gradlew assembleRelease`.
 
 ## Versione
 
-L'app ha la stessa versione del server NetMonLight: è nel file `VERSION` (es. `1.2.20261225.161725`) e la sonda
+L'app ha la stessa versione del server NetMonLight: è nel file `VERSION` (es. `1.2.20261225.214943`) e la sonda
 la manda al server in `system.version`. Quando esce una versione nuova del server, copia il suo `VERSION` qui.
 Il `versionCode` per Android viene da data e ora della versione, così ogni versione nuova si installa come aggiornamento.
+
+## Sicurezza
+
+- Token della sonda e password dei router stanno in `config.json`, nei file privati dell'app. Le altre app non
+  li leggono; backup e passaggio a un telefono nuovo li escludono (`allowBackup`, `data_extraction_rules.xml`). Su
+  un telefono nuovo si riscrivono.
+- L'APK pubblicato non è «debuggable»: via USB quei file non si leggono direttamente con `adb shell run-as`.
+- Limite noto: l'APK è firmato con `app/debug.keystore`, che è pubblica in questo repository. Chiunque può
+  firmare un APK che Android accetta come aggiornamento di questa app: installa solo quello delle release.
+- Il token parte in chiaro (`http://`) solo verso la rete di casa: lo controllano `validServerUrl` quando si salva
+  l'indirizzo e `ServerClient` a ogni richiesta. `netmonhome.net`, GitHub e Cloudflare sono solo `https://`.
 
 ## Aggiornamento automatico
 
