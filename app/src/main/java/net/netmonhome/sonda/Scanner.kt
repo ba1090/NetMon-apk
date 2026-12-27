@@ -51,7 +51,7 @@ object Scanner {
         143 to P("IMAP", "bassa", "posta senza cifratura"),
         161 to P("SNMP", "media", "gestione di rete: spesso con password predefinite"),
         443 to P("HTTPS", "info", "pagina web cifrata"),
-        445 to P("SMB", "media", "condivisione file Windows: tienila solo se serve"),
+        445 to P("SMB", "media", "condivisione file Windows: tienila solo se necessaria"),
         502 to P("Modbus", "alta", "protocollo industriale senza autenticazione"),
         554 to P("RTSP", "media", "flusso video (telecamere)"),
         631 to P("IPP", "bassa", "stampante"),
