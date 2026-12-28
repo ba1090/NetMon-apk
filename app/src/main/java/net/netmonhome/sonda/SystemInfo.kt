@@ -73,12 +73,14 @@ object SystemInfo {
     /** Batteria del telefono: livello, stato della carica, alimentazione e temperatura. */
     data class Battery(val pct: Int?, val status: String?, val plugged: String?, val tempC: Double?) {
         val onPower get() = plugged != null
+        /** Stato della carica; piena anche quando il telefono (OnePlus) a fine carica dice «not_charging» invece di «full». */
+        val state get() = if (status == "not_charging" && (pct ?: 0) >= 95) "full" else status
         /** Testo per l'app, es. «In carica (USB)» o «Scollegato dalla corrente». */
         fun describe(): String {
             val src = when (plugged) { "ac" -> "rete elettrica"; "usb" -> "USB"; "wireless" -> "wireless"; "dock" -> "base"; else -> null }
             // senza alimentazione conta solo quella: alcuni telefoni staccati dicono «not_charging» invece di «discharging»
             if (src == null && status != "full") return "Si scarica: scollegato dalla corrente"
-            return when (status) {
+            return when (state) {
                 "charging" -> "In carica" + (src?.let { " ($it)" } ?: "")
                 "full" -> "Carica completa" + (src?.let { ", alla corrente ($it)" } ?: "")
                 "not_charging" -> "Alla corrente ma non si carica" + (src?.let { " ($it)" } ?: "")

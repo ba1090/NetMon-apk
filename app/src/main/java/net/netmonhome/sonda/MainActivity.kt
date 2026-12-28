@@ -413,7 +413,7 @@ private fun BatteryCard() {
     val p = pal
     val color = when {
         !bat.onPower && (bat.pct ?: 100) <= 20 -> p.bad
-        !bat.onPower || bat.status == "not_charging" -> p.warn
+        !bat.onPower || bat.state == "not_charging" -> p.warn
         else -> p.ok
     }
     Section("Batteria", SIcons.battery, hint = "La sonda deve restare alla corrente: a batteria si spegne quando si scarica.",
