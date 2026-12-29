@@ -92,6 +92,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -504,6 +505,7 @@ private fun DevicesCard(cfg: ProbeConfig, s: ProbeStatus, onChange: (LinkedHashM
 private fun ServerCard(cfg: ProbeConfig, onSave: (String, String, String, Int) -> Unit) {
     var url by remember(cfg.serverUrl) { mutableStateOf(cfg.serverUrl) }
     var token by remember(cfg.token) { mutableStateOf(cfg.token) }
+    var showToken by remember { mutableStateOf(false) }      // torna nascosto dopo Salva o cambiando pagina
     var name by remember(cfg.probeName) { mutableStateOf(cfg.probeName) }
     var interval by remember(cfg.interval) { mutableStateOf(cfg.interval.toString()) }
     var msg by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
@@ -511,7 +513,16 @@ private fun ServerCard(cfg: ProbeConfig, onSave: (String, String, String, Int) -
         OutlinedTextField(url, { url = it.trim() }, label = { Text("Indirizzo dei report") }, singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth())
         OutlinedTextField(token, { token = it.trim() }, label = { Text("Token della sonda") }, singleLine = true,
-            visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+            visualTransformation = if (showToken) VisualTransformation.None else PasswordVisualTransformation(),
+            // tastiera per password: niente correzioni né suggerimenti, anche con il token visibile
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            trailingIcon = {
+                IconButton(onClick = { showToken = !showToken }) {
+                    Icon(if (showToken) SIcons.eyeOff else SIcons.eye,
+                        contentDescription = if (showToken) "Nascondi il token" else "Mostra il token")
+                }
+            },
+            modifier = Modifier.fillMaxWidth())
         Hint("Dashboard → Impostazioni → Sonde → «Aggiungi una sonda»: copia il token.")
         OutlinedTextField(name, { name = it }, label = { Text("Nome della sonda") }, singleLine = true,
             modifier = Modifier.fillMaxWidth())
@@ -531,6 +542,7 @@ private fun ServerCard(cfg: ProbeConfig, onSave: (String, String, String, Int) -
             }
             if (msg == null) {
                 onSave(url, token, name, sec!!)
+                showToken = false
                 msg = "Salvato" to true
             }
         }) { Text("Salva", fontWeight = FontWeight.SemiBold) }
