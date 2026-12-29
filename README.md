@@ -36,7 +36,8 @@ cambio per le sonde gestite (`system.server_change_managed`).
 ## Uso
 
 1. Nella dashboard: *Impostazioni → Sonde → Aggiungi una sonda*, copia il token.
-2. Nell'app: indirizzo dei report (`https://netmonhome.net/api/report` di default), token, nome
+2. Nell'app: indirizzo dei report (`https://netmonhome.net/api/report` di default), token (con l'occhio
+   lo vedi mentre lo scrivi), nome
    della sonda → *Salva*.
 3. Aggiungi i dispositivi (nome e IP), oppure lasciali vuoti se il server li ha già: arrivano con la
    prima risposta.
@@ -71,7 +72,7 @@ l'ultima. Questo link porta sempre all'ultima versione, da aprire sul telefono:
 https://github.com/ba1090/NetMon-apk/releases/latest/download/netmon-sonda.apk
 
 È lo stesso link dell'email d'invito e della guida del server. Nella pagina della release lo stesso
-APK c'è anche con la versione nel nome, per esempio `netmon-sonda-1.2.20261228.080516.apk`:
+APK c'è anche con la versione nel nome, per esempio `netmon-sonda-1.2.20261229.100416.apk`:
 https://github.com/ba1090/NetMon-apk/releases/latest
 
 Le pull request pubblicano invece una
@@ -113,7 +114,7 @@ poi `./gradlew assembleRelease`.
 
 ## Versione
 
-L'app ha la stessa versione del server NetMonLight: è nel file `VERSION` (es. `1.2.20261228.080516`) e la sonda
+L'app ha la stessa versione del server NetMonLight: è nel file `VERSION` (es. `1.2.20261229.100416`) e la sonda
 la manda al server in `system.version`. Quando esce una versione nuova del server, copia il suo `VERSION` qui.
 Il `versionCode` per Android viene da data e ora della versione, così ogni versione nuova si installa come aggiornamento.
 
